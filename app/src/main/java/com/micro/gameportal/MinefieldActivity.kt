@@ -1,64 +1,143 @@
 package com.micro.gameportal
 
-import android.app.Activity
-import android.graphics.Color
 import android.os.Bundle
-import android.view.View
-import android.os.Handler
-import android.os.Looper
-import android.widget.Button
-import android.widget.GridLayout
-import android.widget.TextView
+import android.view.HapticFeedbackConstants
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
- * Minesweeper: tap to reveal, long-press to flag. Field size and mine count
- * come from Settings; timer with a best time per preset. State survives rotation.
+ * Minesweeper in Compose: tap to reveal, long-press to flag.
+ * The [MineHolder] exposes the mutable field behind Compose state.
  */
-class MinefieldActivity : Activity() {
+class MineHolder(initial: Minefield) {
+    var version by mutableIntStateOf(0)
+        private set
+    var field: Minefield = initial
+        private set
 
-    private companion object {
-        const val TICK_MS = 500L
-        const val GRID_MAX_PX = 660
-        const val KEY_BEST_MS = "best_ms"
-        const val STATE_PRESET = "preset"
-        const val STATE_MINES = "mines"
-        const val STATE_STATES = "states"
-        const val STATE_PLANTED = "planted"
-        const val STATE_HIT = "hit"
-        const val STATE_ELAPSED = "elapsed"
+    /** Reveals [index]; returns true when it was a mine. */
+    fun tap(index: Int): Boolean {
+        val wasMine = field.tap(index)
+        version++
+        return wasMine
     }
 
-    private lateinit var field: Minefield
-    private lateinit var cells: Array<Button>
-    private lateinit var status: TextView
-    private var preset = 0
-    private var hintView: TextView? = null
-    private var autosaveDisabled = false
-    private var elapsedBaseMs = 0L
-    private var startedAtMs = 0L
-    private var running = false
-    private val handler = Handler(Looper.getMainLooper())
+    fun toggleFlag(index: Int) {
+        field.toggleFlag(index)
+        version++
+    }
+
+    fun replaceWith(newField: Minefield) {
+        field = newField
+        version++
+    }
+
+    fun restore(mines: BooleanArray, states: IntArray, planted: Boolean, hitMine: Boolean) {
+        field.restore(mines, states, planted, hitMine)
+        version++
+    }
+}
+
+class MinefieldActivity : ComponentActivity() {
+
+    private lateinit var holder: MineHolder
     private val scores by lazy { ScoreStore(this, "minefield") }
-
-    private val tick = object : Runnable {
-        override fun run() {
-            render()
-            handler.postDelayed(this, TICK_MS)
-        }
-    }
+    private val settings by lazy { GameSettings(this) }
+    private var showOverlay by mutableStateOf(false)
+    private var overlayTitle by mutableStateOf("")
+    private var elapsedBaseMs by mutableLongStateOf(0L)
+    private var startedAtMs by mutableLongStateOf(0L)
+    private var running by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ui.setupEnter(this)
-        preset = savedPreset(savedInstanceState)
-            ?: if (Autosave.exists(this, "mines", "states")) Autosave.prefs(this, "mines").getInt("preset", GameSettings(this).minesweeperPreset)
-            else GameSettings(this).minesweeperPreset
+        val preset = savedPreset(savedInstanceState)
+            ?: if (Autosave.exists(this, "mines", "states")) Autosave.prefs(this, "mines").getInt("preset", settings.minesweeperPreset)
+            else settings.minesweeperPreset
         val (rows, cols, mines) = presetFields(preset)
-        field = Minefield(rows = rows, cols = cols, mineCount = mines)
-        setContentView(buildContent(preset))
-        restoreOrStart(savedInstanceState)
-        render()
+        holder = MineHolder(Minefield(rows = rows, cols = cols, mineCount = mines))
+        restoreSavedOrAutosave(savedInstanceState)
+
+        val palette = Palette.current(this)
+        setContent {
+            MaterialTheme(colorScheme = palette.toColorScheme()) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    MinesweeperScreen(
+                        holder = holder,
+                        palette = palette,
+                        preset = preset,
+                        showHint = !settings.hintSeen("mines") && !hintConsumed,
+                        clockRunning = running,
+                        onBack = { Ui.back(this) },
+                        onHelp = { GameHelp.show(this, "mines") },
+                        elapsedMs = { elapsedMs() },
+                        bestText = { bestText() },
+                        onCellTap = ::onCellTap,
+                        onToggleFlag = ::onToggleFlag,
+                        onNewGame = {
+                            newField()
+                            showOverlay = false
+                        },
+                        onChangeField = { newPreset ->
+                            settings.minesweeperPreset = newPreset
+                            autosaveDisabled = true
+                            val (r, c, m) = presetFields(newPreset)
+                            holder.replaceWith(Minefield(rows = r, cols = c, mineCount = m))
+                            this@MinefieldActivity.preset = newPreset
+                            elapsedBaseMs = 0
+                            showOverlay = false
+                        },
+                    )
+                    if (showOverlay) {
+                        GameResultOverlay(
+                            title = overlayTitle,
+                            detail = "Finished in ${elapsedMs() / 1000}s",
+                            palette = palette,
+                            onNewGame = {
+                                newField()
+                                showOverlay = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
+
+    private var preset = 0
+    private var hintConsumed by mutableStateOf(false)
+    private var autosaveDisabled = false
 
     private fun presetFields(preset: Int): Triple<Int, Int, Int> = when (preset) {
         1 -> Triple(10, 10, 20)
@@ -66,196 +145,98 @@ class MinefieldActivity : Activity() {
         else -> Triple(8, 8, 10)
     }
 
-    private fun savedPreset(saved: Bundle?): Int? = saved?.getInt(STATE_PRESET, -1)?.takeIf { it >= 0 }
+    private fun savedPreset(saved: Bundle?): Int? =
+        saved?.getInt("preset", -1)?.takeIf { it >= 0 }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putInt(STATE_PRESET, preset)
-        outState.putBooleanArray(STATE_MINES, field.mines)
-        outState.putIntArray(STATE_STATES, field.states)
-        outState.putBoolean(STATE_PLANTED, field.planted)
-        outState.putBoolean(STATE_HIT, field.hitMine)
-        outState.putLong(STATE_ELAPSED, elapsedMs())
+        outState.putInt("preset", preset)
+        outState.putBooleanArray("mines", holder.field.mines)
+        outState.putIntArray("states", holder.field.states)
+        outState.putBoolean("planted", holder.field.planted)
+        outState.putBoolean("hit", holder.field.hitMine)
+        outState.putLong("elapsed", elapsedMs())
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (!field.isOver) {
-            startedAtMs = System.currentTimeMillis()
-            running = true
-            handler.postDelayed(tick, TICK_MS)
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        elapsedBaseMs = elapsedMs()
-        running = false
-        handler.removeCallbacks(tick)
-        if (autosaveDisabled) {
-            Autosave.clear(this, "mines")
-            autosaveDisabled = false
-        } else if (field.planted && !field.isOver) {
-            Autosave.prefs(this, "mines").edit()
-                .putInt("preset", preset)
-                .putString("mines", field.mines.joinToString("") { if (it) "1" else "0" })
-                .putString("states", field.states.joinToString(","))
-                .putBoolean("hit", field.hitMine)
-                .putLong("elapsed", elapsedBaseMs)
-                .apply()
-        }
-    }
-
-    private fun buildContent(preset: Int): android.view.View {
-        val (rows, cols, _) = presetFields(preset)
-        val cell = (GRID_MAX_PX / cols).coerceIn(56, 90)
-        val scaffold = Ui.gameScaffold(this)
-        val root = scaffold.root
-        scaffold.controls.addView(Ui.topBar(this, "Minesweeper", { Ui.back(this) }, { GameHelp.show(this, "mines") }))
-        status = Ui.status(this)
-        scaffold.controls.addView(status)
-        if (!GameSettings(this).hintSeen("mines")) {
-            hintView = Ui.hint(this, "Tap to reveal · long-press to flag")
-            scaffold.controls.addView(hintView)
-        }
-        cells = Array(rows * cols) { Button(this) }
-        val grid = SquareGridLayout(this).apply {
-            columnCount = cols
-            cells.forEachIndexed { index, button ->
-                button.textSize = 14f
-                button.setPadding(0, 0, 0, 0)
-                Ui.cell(button, Ui.theme(this@MinefieldActivity).primary, radiusDp = 6f)
-                button.setOnClickListener { onCellTap(index) }
-                button.setOnLongClickListener {
-                    Feedback.play(this@MinefieldActivity, Feedback.Sound.MOVE)
-                    Feedback.haptic(button)
-                    field.toggleFlag(index); render(); true
-                }
-                addView(button, cellParams(index / cols, index % cols, 2))
+    private fun restoreSavedOrAutosave(saved: Bundle?) {
+        val mines = saved?.getBooleanArray("mines")
+        when {
+            mines != null -> holder.restore(
+                mines,
+                saved.getIntArray("states")!!,
+                saved.getBoolean("planted"),
+                saved.getBoolean("hit"),
+            )
+            Autosave.exists(this, "mines", "states") -> {
+                val autosave = Autosave.prefs(this, "mines")
+                val autosavedMines = autosave.getString("mines", "")!!.map { it == '1' }.toBooleanArray()
+                val states = autosave.getString("states", "")!!.split(",").map { it.toInt() }.toIntArray()
+                holder.restore(autosavedMines, states, planted = true, hitMine = autosave.getBoolean("hit", false))
+                elapsedBaseMs = autosave.getLong("elapsed", 0L)
             }
         }
-        scaffold.board.addView(grid, SquareGridLayout.fillLayoutParams())
-        Ui.addCentered(
-            scaffold.controls,
-            Ui.button(this, "Field: ${GameSettings.MINESWEEPER_PRESETS[preset]}", size = Ui.ButtonSize.WIDE, quiet = true) {
-                GameSettings(this).minesweeperPreset = (preset + 1) % GameSettings.MINESWEEPER_PRESETS.size
-                autosaveDisabled = true
-                recreate()
-            },
-        )
-        Ui.addCentered(scaffold.controls, Ui.button(this, "New game") {
-            newField()
-            render()
-        })
-        return root
     }
 
-    private fun restoreOrStart(saved: Bundle?) {
-        if (saved == null && Autosave.exists(this, "mines", "states")) {
-            val autosave = Autosave.prefs(this, "mines")
-            val mines = autosave.getString("mines", "")!!.map { it == '1' }.toBooleanArray()
-            val states = autosave.getString("states", "")!!.split(",").map { it.toInt() }.toIntArray()
-            field.restore(mines, states, savedPlanted = true, savedHitMine = autosave.getBoolean("hit", false))
-            elapsedBaseMs = autosave.getLong("elapsed", 0L)
-            if (field.isOver) stopClock()
-        }
-        val mines = saved?.getBooleanArray(STATE_MINES)
-        if (mines != null) {
-            field.restore(mines, saved.getIntArray(STATE_STATES)!!, saved.getBoolean(STATE_PLANTED), saved.getBoolean(STATE_HIT))
-            elapsedBaseMs = saved.getLong(STATE_ELAPSED)
-            if (field.isOver) stopClock()
-        }
+    private fun elapsedMs(): Long =
+        if (running) elapsedBaseMs + (System.currentTimeMillis() - startedAtMs) else elapsedBaseMs
+
+    private fun bestKey(): String = "best_ms_$preset"
+
+    private fun bestText(): String {
+        val best = scores.best(bestKey()) ?: return ""
+        return "  Best: ${best / 1000}s"
     }
 
     private fun onCellTap(index: Int) {
-        if (field.isOver) return
-        val wasMine = field.tap(index)
-        hintView?.let {
-            GameSettings(this).markHintSeen("mines")
-            it.visibility = View.GONE
-            hintView = null
+        if (holder.field.isOver) return
+        val wasMine = holder.tap(index)
+        hintConsumed = true
+        if (holder.field.planted && !running && !holder.field.isOver) {
+            startedAtMs = System.currentTimeMillis()
+            running = true
         }
-        if (field.planted && !running && !field.isOver) startClock()
-        if (field.isOver) {
-            stopClock()
+        if (holder.field.isOver) {
+            running = false
+            elapsedBaseMs = elapsedMs()
             Autosave.clear(this, "mines")
             if (wasMine) {
-                Feedback.haptic(cells[index], Feedback.HapticStrength.STRONG)
-                Feedback.play(this@MinefieldActivity, Feedback.Sound.ERROR)
+                Feedback.hapticStrong(this)
+                Feedback.play(this, Feedback.Sound.ERROR)
             } else {
-                Feedback.play(this@MinefieldActivity, Feedback.Sound.SUCCESS)
+                Feedback.play(this, Feedback.Sound.SUCCESS)
                 scores.submit(bestKey(), elapsedMs(), lowerIsBetter = true)
             }
-            GameStats.recordEnd(this, "mines", won = field.isWon)
-            ResultOverlay.show(
-                this,
-                if (field.isWon) "Cleared!" else "Boom!",
-                "Finished in ${elapsedMs() / 1000}s",
-            ) {
-                newField()
-                render()
-            }
+            GameStats.recordEnd(this, "mines", won = holder.field.isWon)
+            overlayTitle = if (holder.field.isWon) "Cleared!" else "Boom!"
+            showOverlay = true
         } else {
-            Feedback.haptic(cells[index], Feedback.HapticStrength.LIGHT)
+            Feedback.hapticLight(this)
         }
-        render()
+    }
+
+    private fun onToggleFlag(index: Int) {
+        holder.toggleFlag(index)
+        Feedback.play(this, Feedback.Sound.MOVE)
+        Feedback.hapticMedium(this)
     }
 
     private fun newField() {
         val (rows, cols, mines) = presetFields(preset)
-        field = Minefield(rows = rows, cols = cols, mineCount = mines)
-        elapsedBaseMs = 0L
-    }
-
-    private fun bestKey(): String = "${KEY_BEST_MS}_$preset"
-
-    private fun startClock() {
-        startedAtMs = System.currentTimeMillis()
-        running = true
-        handler.postDelayed(tick, TICK_MS)
-    }
-
-    private fun stopClock() {
-        elapsedBaseMs = elapsedMs()
+        holder.replaceWith(Minefield(rows = rows, cols = cols, mineCount = mines))
+        elapsedBaseMs = 0
         running = false
-        handler.removeCallbacks(tick)
+        Autosave.clear(this, "mines")
     }
+}
 
-    private fun elapsedMs(): Long = if (running) elapsedBaseMs + (System.currentTimeMillis() - startedAtMs) else elapsedBaseMs
+private fun Feedback.hapticStrong(activity: android.app.Activity) {
+    activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+}
 
-    private fun bestTimeText(): String {
-        val ms = scores.best(bestKey()) ?: return ""
-        return "  Best: ${ms / 1000}s"
-    }
+private fun Feedback.hapticMedium(activity: android.app.Activity) {
+    activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+}
 
-    private fun render() {
-        cells.forEachIndexed { index, button ->
-            when (val state = field.states[index]) {
-                Minefield.REVEALED -> {
-                    val count = field.adjacentMines(index)
-                    button.text = if (count == 0) "" else count.toString()
-                    button.setTextColor(countColor(count))
-                    Ui.cell(button, Ui.theme(this@MinefieldActivity).surfaceDim, radiusDp = 6f)
-                }
-                Minefield.FLAGGED -> { button.text = "⚑"; Ui.cell(button, Ui.theme(this@MinefieldActivity).primary, radiusDp = 6f) }
-                Minefield.BLAST -> { button.text = "✸"; Ui.cell(button, Color.RED, radiusDp = 6f) }
-                else -> {
-                    button.text = if (field.isOver && field.mines[index]) "✸" else ""
-                    Ui.cell(button, Ui.theme(this@MinefieldActivity).primary, radiusDp = 6f)
-                }
-            }
-        }
-        status.text = when {
-            field.hitMine -> "Boom! ${field.flagsUsed} flags  ${elapsedMs() / 1000}s"
-            field.isWon -> "Cleared in ${elapsedMs() / 1000}s!${bestTimeText()}"
-            else -> "Mines: ${field.mineCount - field.flagsUsed} left  ${elapsedMs() / 1000}s${bestTimeText()}"
-        }
-    }
-
-    private fun countColor(count: Int): Int = when (count) {
-        1 -> Color.CYAN
-        2 -> Color.GREEN
-        3 -> Color.MAGENTA
-        else -> Color.WHITE
-    }
+private fun Feedback.hapticLight(activity: android.app.Activity) {
+    activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
 }
