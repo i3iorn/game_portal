@@ -33,7 +33,7 @@ class Game2048Activity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ui.setupEnter(this)
-        game = Game2048()
+        game = Game2048(size = settings.boardSize2048).also { it.setUndoLimit(settings.undoLimit2048) }
         val scaffold = Ui.gameScaffold(this)
         val root = scaffold.root
         scaffold.controls.addView(Ui.topBar(this, "2048", { Ui.back(this) }, { GameHelp.show(this, "2048") }))
@@ -62,6 +62,22 @@ class Game2048Activity : Activity() {
             game.newGame()
             render()
         })
+        Ui.addCentered(
+            scaffold.controls,
+            Ui.button(this, "Board: ${game.size}x${game.size}", size = Ui.ButtonSize.WIDE, quiet = true) {
+                val options = listOf(4, 5)
+                settings.boardSize2048 = options[(options.indexOf(settings.boardSize2048).coerceAtLeast(0) + 1) % options.size]
+                autosaveDisabled = true
+                recreate()
+            },
+        )
+        undoLimitButton = Ui.button(this, "Undo limit: ${undoLabel(settings.undoLimit2048)}", size = Ui.ButtonSize.WIDE, quiet = true) {
+                val options = listOf(1, 3, Game2048.UNDO_UNLIMITED)
+                settings.undoLimit2048 = options[(options.indexOf(settings.undoLimit2048) + 1) % options.size]
+                game.setUndoLimit(settings.undoLimit2048)
+                opponentRelabel()
+        }
+        Ui.addCentered(scaffold.controls, undoLimitButton!!)
         Ui.addCentered(scaffold.controls, actions)
         setContentView(root)
         restoreOrStart(savedInstanceState)
@@ -76,7 +92,10 @@ class Game2048Activity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        if (game.isOver) {
+        if (autosaveDisabled) {
+            Autosave.clear(this, "2048")
+            autosaveDisabled = false
+        } else if (game.isOver) {
             Autosave.clear(this, "2048")
         } else {
             Autosave.prefs(this, "2048").edit()
@@ -103,16 +122,29 @@ class Game2048Activity : Activity() {
     }
 
     private fun buildGrid(): GridLayout {
-        tiles = Array(Game2048.CELLS) { TextView(this) }
+        tiles = Array(game.cellCount) { TextView(this) }
         return SquareGridLayout(this).apply {
-            columnCount = Game2048.SIZE
+            columnCount = game.size
             tiles.forEachIndexed { index, tile ->
                 tile.textSize = 22f
                 tile.gravity = Gravity.CENTER
-                addView(tile, cellParams(index / Game2048.SIZE, index % Game2048.SIZE, 4))
+                addView(tile, cellParams(index / game.size, index % game.size, 4))
             }
         }
     }
+
+    private fun undoLabel(limit: Int): String = when (limit) {
+        Game2048.UNDO_UNLIMITED -> "unlimited"
+        else -> "$limit"
+    }
+
+    private fun opponentRelabel() {
+        // relabels the undo-limit button after cycling
+        undoLimitButton?.text = "Undo limit: ${undoLabel(settings.undoLimit2048)}"
+    }
+
+    private var undoLimitButton: com.google.android.material.button.MaterialButton? = null
+    private var autosaveDisabled = false
 
     private fun onSwipe(direction: Game2048.Direction) {
         val previousScore = game.score

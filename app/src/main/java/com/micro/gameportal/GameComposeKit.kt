@@ -31,8 +31,8 @@ fun gameButtonColors(palette: Palette) = ButtonDefaults.buttonColors(
 
 @Composable
 fun quietGameButtonColors(palette: Palette) = ButtonDefaults.buttonColors(
-    containerColor = Color(palette.surfaceDim),
-    contentColor = Color(palette.textDim),
+    containerColor = Color(palette.surface),
+    contentColor = Color(palette.text),
 )
 
 @Composable

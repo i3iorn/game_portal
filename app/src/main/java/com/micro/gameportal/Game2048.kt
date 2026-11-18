@@ -3,22 +3,26 @@ package com.micro.gameportal
 import kotlin.random.Random
 
 /**
- * Pure 2048 logic on a 4x4 grid. Slides and merges tiles per move,
- * spawns 2s (90%) and 4s (10%), tracks score and game-over state.
+ * Pure 2048 logic on an NxN grid (default 4x4). Slides and merges tiles per
+ * move, spawns 2s (90%) and 4s (10%), tracks score, win/lose state and an
+ * undo stack limited to [undoLimit] moves (set [setUndoLimit]).
  */
-class Game2048(seed: Long = System.nanoTime()) {
-
+class Game2048(
+    val size: Int = 4,
+    seed: Long = System.nanoTime(),
+) {
     enum class Direction { LEFT, RIGHT, UP, DOWN }
 
     companion object {
-        const val SIZE = 4
-        const val CELLS = SIZE * SIZE
         const val WIN_TILE = 2048
         const val WIN = -1 // sentinel: game won but continues
         const val LOST = -2
+        const val UNDO_UNLIMITED = -1
     }
 
-    var board = IntArray(CELLS)
+    val cellCount: Int = size * size
+
+    var board = IntArray(cellCount)
         private set
     var score = 0
         private set
@@ -30,20 +34,31 @@ class Game2048(seed: Long = System.nanoTime()) {
     private var random = Random(seed)
     private var winAnnounced = false
 
-    // One-step undo: snapshot taken before the most recent move.
-    private var undoBoard: IntArray? = null
-    private var undoScore = 0
-    private var undoStatus = 0
-    private var undoWinAnnounced = false
+    /** Undo history depth; UNDO_UNLIMITED keeps every snapshot of this game. */
+    private var undoLimit = 1
+    private val undoStack = ArrayDeque<Snapshot>()
+
+    private data class Snapshot(
+        val board: IntArray,
+        val score: Int,
+        val status: Int,
+        val winAnnounced: Boolean,
+    )
 
     init {
+        require(size >= 3) { "Board must be at least 3x3" }
         spawn()
         spawn()
     }
 
+    fun setUndoLimit(limit: Int) {
+        undoLimit = limit
+        trimUndo()
+    }
+
     fun newGame(seed: Long = System.nanoTime()) {
         random = Random(seed)
-        board = IntArray(CELLS)
+        board = IntArray(cellCount)
         score = 0
         status = 0
         winAnnounced = false
@@ -53,7 +68,7 @@ class Game2048(seed: Long = System.nanoTime()) {
     }
 
     fun restore(savedBoard: IntArray, savedScore: Int, savedStatus: Int, savedWinAnnounced: Boolean) {
-        require(savedBoard.size == CELLS) { "Board must have $CELLS cells" }
+        require(savedBoard.size == cellCount) { "Board must have $cellCount cells" }
         board = savedBoard.copyOf()
         score = savedScore
         status = savedStatus
@@ -61,31 +76,33 @@ class Game2048(seed: Long = System.nanoTime()) {
         clearUndo()
     }
 
-    /** True when a one-step undo is available. */
-    fun canUndo(): Boolean = undoBoard != null
+    /** True when an undo is available. */
+    fun canUndo(): Boolean = undoStack.isNotEmpty()
 
-    /** Reverts the last move (no tile respawn); returns true when undone. */
+    /** Reverts the most recent move (no tile respawn); returns true when undone. */
     fun undo(): Boolean {
-        val snapshot = undoBoard ?: return false
-        board = snapshot.copyOf()
-        score = undoScore
-        status = undoStatus
-        winAnnounced = undoWinAnnounced
-        clearUndo()
+        val snapshot = undoStack.removeLastOrNull() ?: return false
+        board = snapshot.board.copyOf()
+        score = snapshot.score
+        status = snapshot.status
+        winAnnounced = snapshot.winAnnounced
         return true
     }
 
     private fun clearUndo() {
-        undoBoard = null
+        undoStack.clear()
+    }
+
+    private fun trimUndo() {
+        if (undoLimit != UNDO_UNLIMITED) {
+            while (undoStack.size > undoLimit) undoStack.removeFirst()
+        }
     }
 
     /** Applies one move; returns true when the board changed (and a tile spawns). */
     fun move(direction: Direction): Boolean {
         if (isOver) return false
-        val snapshotBoard = board.copyOf()
-        val snapshotScore = score
-        val snapshotStatus = status
-        val snapshotWinAnnounced = winAnnounced
+        val snapshot = Snapshot(board.copyOf(), score, status, winAnnounced)
         var changed = false
         var gained = 0
         for (line in lines(direction)) {
@@ -95,10 +112,8 @@ class Game2048(seed: Long = System.nanoTime()) {
             result.values.forEachIndexed { i, v -> board[line[i]] = v }
         }
         if (changed) {
-            undoBoard = snapshotBoard
-            undoScore = snapshotScore
-            undoStatus = snapshotStatus
-            undoWinAnnounced = snapshotWinAnnounced
+            undoStack.addLast(snapshot)
+            trimUndo()
             score += gained
             spawn()
         }
@@ -133,14 +148,14 @@ class Game2048(seed: Long = System.nanoTime()) {
     /** Cell indices of each line, ordered from the edge the tiles move toward. */
     private fun lines(direction: Direction): List<List<Int>> {
         val result = mutableListOf<List<Int>>()
-        for (k in 0 until SIZE) {
+        for (k in 0 until size) {
             val line = mutableListOf<Int>()
-            for (j in 0 until SIZE) {
+            for (j in 0 until size) {
                 when (direction) {
-                    Direction.LEFT -> line.add(k * SIZE + j)
-                    Direction.RIGHT -> line.add(k * SIZE + (SIZE - 1 - j))
-                    Direction.UP -> line.add(j * SIZE + k)
-                    Direction.DOWN -> line.add((SIZE - 1 - j) * SIZE + k)
+                    Direction.LEFT -> line.add(k * size + j)
+                    Direction.RIGHT -> line.add(k * size + (size - 1 - j))
+                    Direction.UP -> line.add(j * size + k)
+                    Direction.DOWN -> line.add((size - 1 - j) * size + k)
                 }
             }
             result.add(line)
@@ -156,11 +171,11 @@ class Game2048(seed: Long = System.nanoTime()) {
 
     private fun hasMoves(): Boolean {
         if (board.any { it == 0 }) return true
-        for (row in 0 until SIZE) {
-            for (col in 0 until SIZE) {
-                val v = board[row * SIZE + col]
-                if (col < SIZE - 1 && board[row * SIZE + col + 1] == v) return true
-                if (row < SIZE - 1 && board[(row + 1) * SIZE + col] == v) return true
+        for (row in 0 until size) {
+            for (col in 0 until size) {
+                val v = board[row * size + col]
+                if (col < size - 1 && board[row * size + col + 1] == v) return true
+                if (row < size - 1 && board[(row + 1) * size + col] == v) return true
             }
         }
         return false

@@ -44,6 +44,15 @@ class GameSettings(private val context: Context) {
     fun hintSeen(key: String): Boolean = prefs.getBoolean("hint_$key", false)
     fun markHintSeen(key: String) = prefs.edit().putBoolean("hint_$key", true).apply()
 
+    /** 2048-specific: board size and undo depth. */
+    var boardSize2048: Int
+        get() = prefs.getInt("board_size_2048", 4)
+        set(value) = prefs.edit().putInt("board_size_2048", value).apply()
+
+    var undoLimit2048: Int
+        get() = prefs.getInt("undo_limit_2048", 1)
+        set(value) = prefs.edit().putInt("undo_limit_2048", value).apply()
+
     /** Global: haptic + tone feedback on game events. */
     var feedbackEnabled: Boolean
         get() = prefs.getBoolean("feedback_enabled", true)

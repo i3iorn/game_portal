@@ -165,7 +165,8 @@ private fun LightsOutScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(palette.background))
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(8.dp, 4.dp),

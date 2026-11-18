@@ -98,6 +98,7 @@ class MinefieldActivity : ComponentActivity() {
                         palette = palette,
                         preset = preset,
                         showHint = !settings.hintSeen("mines") && !hintConsumed,
+                        flagMode = flagMode,
                         clockRunning = running,
                         onBack = { Ui.back(this) },
                         onHelp = { GameHelp.show(this, "mines") },
@@ -105,6 +106,7 @@ class MinefieldActivity : ComponentActivity() {
                         bestText = { bestText() },
                         onCellTap = ::onCellTap,
                         onToggleFlag = ::onToggleFlag,
+                        onToggleFlagMode = { flagMode = !flagMode },
                         onNewGame = {
                             newField()
                             showOverlay = false
@@ -138,6 +140,7 @@ class MinefieldActivity : ComponentActivity() {
     private var preset = 0
     private var hintConsumed by mutableStateOf(false)
     private var autosaveDisabled = false
+    private var flagMode = false
 
     private fun presetFields(preset: Int): Triple<Int, Int, Int> = when (preset) {
         1 -> Triple(10, 10, 20)
@@ -189,6 +192,10 @@ class MinefieldActivity : ComponentActivity() {
 
     private fun onCellTap(index: Int) {
         if (holder.field.isOver) return
+        if (flagMode) {
+            onToggleFlag(index)
+            return
+        }
         val wasMine = holder.tap(index)
         hintConsumed = true
         if (holder.field.planted && !running && !holder.field.isOver) {

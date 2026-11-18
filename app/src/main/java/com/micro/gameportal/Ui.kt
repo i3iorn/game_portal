@@ -80,7 +80,7 @@ object Ui {
 
     fun addCentered(root: LinearLayout, view: View) {
         val wrapper = centered(view)
-        (wrapper.layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(root.context, 8f)
+        (wrapper.layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(root.context, 12f)
         root.addView(wrapper)
     }
 

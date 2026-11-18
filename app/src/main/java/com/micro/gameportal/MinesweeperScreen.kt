@@ -3,6 +3,7 @@ package com.micro.gameportal
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ fun MinesweeperScreen(
     palette: Palette,
     preset: Int,
     showHint: Boolean,
+    flagMode: Boolean,
     clockRunning: Boolean,
     onBack: () -> Unit,
     onHelp: () -> Unit,
@@ -41,6 +43,7 @@ fun MinesweeperScreen(
     bestText: () -> String,
     onCellTap: (Int) -> Unit,
     onToggleFlag: (Int) -> Unit,
+    onToggleFlagMode: () -> Unit,
     onNewGame: () -> Unit,
     onChangeField: (Int) -> Unit,
 ) {
@@ -147,7 +150,11 @@ fun MinesweeperScreen(
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Button(onClick = onToggleFlagMode, colors = gameButtonColors(palette)) {
+                Text("Flag mode: ${if (flagMode) "on" else "off"}")
+            }
             Button(
                 onClick = { onChangeField((preset + 1) % GameSettings.MINESWEEPER_PRESETS.size) },
                 colors = quietGameButtonColors(palette),

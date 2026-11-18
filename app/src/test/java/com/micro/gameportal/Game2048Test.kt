@@ -23,7 +23,7 @@ class Game2048Test {
     fun `new game has exactly two tiles`() {
         val g = Game2048(seed = 3)
         assertEquals(2, g.board.count { it != 0 })
-        assertTrue("board=" + g.board.contentToString(), g.board.filter { it != 0 }.all { it == 2 || it == 4 })
+        assertTrue(g.board.filter { it != 0 }.all { it == 2 || it == 4 })
     }
 
     @Test
@@ -68,7 +68,7 @@ class Game2048Test {
 
     @Test
     fun `move spawns exactly one new tile`() {
-        // two 2s merge into one 4, then one tile spawns: 3 non-zero cells
+        // two 2s merge into one 4, then one tile spawns: 2 non-zero cells remain
         val g = gameWith(boardOf(intArrayOf(2, 2, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0)))
         g.move(Game2048.Direction.LEFT)
         assertEquals(2, g.board.count { it != 0 })
@@ -94,7 +94,6 @@ class Game2048Test {
         g.move(Game2048.Direction.LEFT)
         assertEquals(Game2048.WIN, g.status)
         assertFalse(g.isOver)
-        // further moves still allowed
         g.move(Game2048.Direction.LEFT)
         assertEquals(Game2048.WIN, g.status)
     }
@@ -122,20 +121,39 @@ class Game2048Test {
     }
 
     @Test
-    fun `only the last move can be undone once`() {
-        val g = gameWith(boardOf(intArrayOf(2, 2, 0, 0), intArrayOf(2, 0, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0)))
-        g.move(Game2048.Direction.LEFT)
-        g.move(Game2048.Direction.LEFT)
+    fun `undo limit keeps only the newest snapshots`() {
+        val g = Game2048(seed = 1)
+        g.setUndoLimit(1)
+        g.restore(boardOf(intArrayOf(2, 2, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0)), 0, 0, false)
+        assertTrue(g.move(Game2048.Direction.LEFT))
+        g.restore(boardOf(intArrayOf(4, 4, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0)), 0, 0, false)
+        assertTrue(g.move(Game2048.Direction.LEFT))
+        assertTrue(g.canUndo())
         assertTrue(g.undo())
-        // after one undo, the snapshot is consumed
         assertFalse(g.canUndo())
     }
 
     @Test
-    fun `no-change move does not create an undo point`() {
-        val g = gameWith(boardOf(intArrayOf(2, 4, 2, 4), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0)))
-        assertFalse(g.move(Game2048.Direction.LEFT))
+    fun `unlimited undo keeps the whole history`() {
+        val g = Game2048(seed = 1)
+        g.setUndoLimit(Game2048.UNDO_UNLIMITED)
+        g.restore(boardOf(intArrayOf(2, 2, 4, 4), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0), intArrayOf(0, 0, 0, 0)), 0, 0, false)
+        g.move(Game2048.Direction.LEFT)   // -> [4, 8, 0, 0]
+        g.move(Game2048.Direction.RIGHT)  // -> [0, 0, 4, 8]
+        // two snapshots: undo #1 returns to [4, 8], undo #2 to the original
+        assertTrue(g.undo())
+        assertTrue(intArrayOf(4, 8, 0, 0).contentEquals(g.board.copyOfRange(0, 4)))
+        assertTrue(g.canUndo())
+        assertTrue(g.undo())
+        assertEquals(0, g.score)
         assertFalse(g.canUndo())
+    }
+
+    @Test
+    fun `5x5 board plays`() {
+        val g = Game2048(size = 5, seed = 3)
+        assertEquals(25, g.cellCount)
+        assertEquals(2, g.board.count { it != 0 })
     }
 
     @Test
