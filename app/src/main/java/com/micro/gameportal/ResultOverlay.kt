@@ -78,11 +78,6 @@ object ResultOverlay {
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = Ui.dp(activity, 8f)
         })
-        actions.addView(Ui.button(activity, "Keep playing", size = Ui.ButtonSize.COMPACT, quiet = true) {
-            dismiss()
-        }.apply {
-            (layoutParams as LinearLayout.LayoutParams).marginEnd = Ui.dp(activity, 8f)
-        })
         actions.addView(Ui.button(activity, "Close", size = Ui.ButtonSize.COMPACT, quiet = true) {
             dismiss()
         })

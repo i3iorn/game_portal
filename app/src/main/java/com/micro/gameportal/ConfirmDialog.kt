@@ -86,7 +86,7 @@ object ConfirmDialog {
             gravity = Gravity.CENTER
         }
         actions.addView(
-            Ui.button(activity, cancelLabel, size = Ui.ButtonSize.MEDIUM, quiet = true) {
+            Ui.button(activity, cancelLabel, size = Ui.ButtonSize.COMPACT, quiet = true) {
                 dismiss()
             }.apply {
                 (layoutParams as LinearLayout.LayoutParams).marginEnd = Ui.dp(activity, 8f)

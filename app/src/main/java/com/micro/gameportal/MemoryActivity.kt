@@ -131,6 +131,7 @@ class MemoryActivity : ComponentActivity() {
                                 holder = MemoryHolder(MemoryGame())
                                 showOverlay = false
                             },
+                            onClose = { showOverlay = false },
                         )
                     }
                 }
@@ -173,7 +174,6 @@ private fun MemoryScreen(
     var hintVisible by remember { mutableStateOf(showHint) }
     var revealed by remember { mutableStateOf(setOf<Int>()) }
     var showConfirmNewGame by remember { mutableStateOf(false) }
-    val buttonColors = buttonColors(palette)
 
     fun onCellTap(index: Int) {
         when (val result = holder.flip(index)) {
@@ -269,9 +269,7 @@ private fun MemoryScreen(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Button(onClick = { showConfirmNewGame = true }, colors = buttonColors) {
-                Text("New game")
-            }
+            GameButton("New game", palette, { showConfirmNewGame = true })
             if (showConfirmNewGame) {
                 ConfirmDialog(
                     title = "New game?",
@@ -284,9 +282,3 @@ private fun MemoryScreen(
         }
     }
 }
-
-@Composable
-private fun buttonColors(palette: Palette) = ButtonDefaults.buttonColors(
-    containerColor = Color(palette.primary),
-    contentColor = Color(palette.text),
-)

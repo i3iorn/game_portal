@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -88,6 +89,7 @@ class LightsOutActivity : ComponentActivity() {
                             detail = "${holder.game.moves} moves",
                             palette = palette,
                             onNewGame = ::onNewGame,
+                            onClose = { showOverlay = false },
                         )
                     }
                 }
@@ -163,7 +165,6 @@ private fun LightsOutScreen(
     val status = if (holder.game.isSolved) "Solved in ${holder.game.moves} moves!$bestText"
     else "${holder.game.moves} moves — turn all lights off$bestText"
 
-    val buttonColors = buttonColors(palette)
 
     Column(
         modifier = Modifier
@@ -224,13 +225,15 @@ private fun LightsOutScreen(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Button(onClick = { showConfirmResize = true }, colors = buttonColors) {
-                Text("Size: ${holder.game.size}x${holder.game.size}")
-            }
-            Spacer(modifier = Modifier.padding(4.dp))
-            Button(onClick = { showConfirmNewGame = true }, colors = buttonColors) {
-                Text("New game")
-            }
+            GameButton(
+                "Size: ${holder.game.size}x${holder.game.size}",
+                palette,
+                { showConfirmResize = true },
+                size = GameButtonSize.WIDE,
+                quiet = true,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            GameButton("New game", palette, { showConfirmNewGame = true })
             if (showConfirmResize) {
                 ConfirmDialog(
                     title = "Change board size?",
@@ -256,12 +259,6 @@ private fun LightsOutScreen(
         }
     }
 }
-
-@Composable
-private fun buttonColors(palette: Palette) = ButtonDefaults.buttonColors(
-    containerColor = Color(palette.primary),
-    contentColor = Color(palette.text),
-)
 
 private fun bestKeyFor(size: Int) = "best_moves_$size"
 

@@ -160,15 +160,14 @@ fun MinesweeperScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Button(onClick = onToggleFlagMode, colors = gameButtonColors(palette)) {
-                Text("Flag mode: ${if (flagMode) "on" else "off"}")
-            }
-            Button(
-                onClick = { showConfirmField = true },
-                colors = quietGameButtonColors(palette),
-            ) {
-                Text("Field: ${GameSettings.MINESWEEPER_PRESETS[preset]}")
-            }
+            GameButton("Flag mode: ${if (flagMode) "on" else "off"}", palette, onToggleFlagMode, size = GameButtonSize.WIDE)
+            GameButton(
+                "Field: ${GameSettings.MINESWEEPER_PRESETS[preset]}",
+                palette,
+                { showConfirmField = true },
+                size = GameButtonSize.WIDE,
+                quiet = true,
+            )
             // Field change resets the whole board.
             if (showConfirmField) {
                 ConfirmDialog(
@@ -181,9 +180,7 @@ fun MinesweeperScreen(
                     palette = palette,
                 )
             }
-            Button(onClick = { showConfirmNewGame = true }, colors = buttonColors) {
-                Text("New game")
-            }
+            GameButton("New game", palette, { showConfirmNewGame = true })
             if (showConfirmNewGame) {
                 ConfirmDialog(
                     title = "New game?",

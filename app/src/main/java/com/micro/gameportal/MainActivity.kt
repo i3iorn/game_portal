@@ -124,15 +124,7 @@ private fun HomeContent(
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
-        Button(
-            onClick = onOpenSettings,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(palette.surfaceDim),
-                contentColor = Color(palette.textDim),
-            ),
-        ) {
-            Text("Settings")
-        }
+        GameButton("Settings", palette, onOpenSettings, quiet = true)
     }
 }
 
