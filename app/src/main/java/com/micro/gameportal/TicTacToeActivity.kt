@@ -1,15 +1,60 @@
 package com.micro.gameportal
 
-import android.app.Activity
-import android.graphics.Color
 import android.os.Bundle
-import android.widget.Button
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.os.Handler
+import android.os.Looper
+import android.view.HapticFeedbackConstants
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 
 /** Tic-tac-toe: two players locally, or a built-in opponent at three strengths. */
-class TicTacToeActivity : Activity() {
+class TicTacToeHolder(initial: TicTacToeGame) {
+    var version by mutableIntStateOf(0)
+        private set
+    var game: TicTacToeGame = initial
+        private set
+
+    fun play(index: Int): Boolean {
+        val played = game.play(index)
+        if (played) version++
+        return played
+    }
+
+    fun restore(cells: IntArray, current: Int) {
+        game.restore(cells, current)
+        version++
+    }
+
+    fun reset() {
+        game.reset()
+        version++
+    }
+}
+
+class TicTacToeActivity : ComponentActivity() {
 
     private companion object {
         const val AI_DELAY_MS = 350L
@@ -18,67 +63,68 @@ class TicTacToeActivity : Activity() {
         const val STATE_MODE = "mode"
     }
 
-    private lateinit var game: TicTacToeGame
-    private lateinit var board: TicTacToeBoardView
-    private lateinit var status: TextView
-    private lateinit var opponentButton: Button
+    private lateinit var holder: TicTacToeHolder
     private val settings by lazy { GameSettings(this) }
+    private var showOverlay by mutableStateOf(false)
+    private var mode by mutableStateOf(TicTacToeAi.Difficulty.HUMAN)
 
-    private var mode = TicTacToeAi.Difficulty.HUMAN
+    private val aiHandler = Handler(Looper.getMainLooper())
     private var pendingAi: Runnable? = null
-    private var hintView: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ui.setupEnter(this)
-        val scaffold = Ui.gameScaffold(this)
-        val root = scaffold.root
-        scaffold.controls.addView(Ui.topBar(this, "Tic-Tac-Toe", { Ui.back(this) }, { GameHelp.show(this, "ttt") }))
-        status = Ui.status(this).apply { setTextColor(Ui.theme(this@TicTacToeActivity).textDim) }
-        board = TicTacToeBoardView(this).apply { background = Ui.rounded(this@TicTacToeActivity, Ui.theme(this@TicTacToeActivity).surface, radiusDp = 14f, ripple = false) }
-        board.onCellTapped = ::onCellTapped
-        scaffold.controls.addView(status)
-        if (!GameSettings(this).hintSeen("ttt")) {
-            hintView = Ui.hint(this, "Get three in a row before your opponent")
-            scaffold.controls.addView(hintView)
-        }
-        scaffold.board.addView(board, SquareGridLayout.fillLayoutParams())
-        opponentButton = Ui.button(this, "", size = Ui.ButtonSize.WIDE) { cycleOpponent() }
-        Ui.addCentered(scaffold.controls, opponentButton)
-        Ui.addCentered(scaffold.controls, Ui.button(this, "New game", size = Ui.ButtonSize.WIDE) {
-            ConfirmDialog.show(
-                this,
-                "New game?",
-                "Your current progress will be lost.",
-                confirmLabel = "New game",
-                cancelLabel = "Cancel",
-            ) {
-                game.reset()
-                board.game = game
-                render()
-                scheduleAiMove()
-            }
-        })
-        setContentView(root)
+        holder = TicTacToeHolder(TicTacToeGame())
         restoreOrStart(savedInstanceState)
         if (savedInstanceState == null && Autosave.exists(this, "ttt", "cells")) {
             val autosave = Autosave.prefs(this, "ttt")
             val cells = autosave.getString("cells", "")!!.split(",").map { it.toInt() }.toIntArray()
-            game.restore(cells, autosave.getInt("current", TicTacToeGame.X))
-            board.game = game
-            render()
+            holder.restore(cells, autosave.getInt("current", TicTacToeGame.X))
             scheduleAiMove()
+            checkGameEnd()
+        }
+
+        val palette = Palette.current(this)
+        setContent {
+            MaterialTheme(colorScheme = palette.toColorScheme()) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    TicTacToeScreen(
+                        holder = holder,
+                        palette = palette,
+                        mode = mode,
+                        showHint = !settings.hintSeen("ttt"),
+                        onCellTapped = ::onCellTapped,
+                        onCycleOpponent = ::cycleOpponent,
+                        onNewGame = ::onNewGame,
+                        onBack = { Ui.back(this) },
+                        onHelp = { GameHelp.show(this, "ttt") },
+                    )
+                    if (showOverlay) {
+                        GameResultOverlay(
+                            title = when {
+                                holder.game.winner == TicTacToeGame.X -> "X wins!"
+                                holder.game.winner == TicTacToeGame.O -> "O wins!"
+                                else -> "Draw"
+                            },
+                            detail = "Tap New game below for a rematch",
+                            palette = palette,
+                            onNewGame = ::onNewGame,
+                            onClose = { showOverlay = false },
+                        )
+                    }
+                }
+            }
         }
     }
 
     override fun onPause() {
         super.onPause()
-        if (game.winner != TicTacToeGame.EMPTY || game.isFull) {
+        if (holder.game.winner != TicTacToeGame.EMPTY || holder.game.isFull) {
             Autosave.clear(this, "ttt")
         } else {
             Autosave.prefs(this, "ttt").edit()
-                .putString("cells", game.cells.joinToString(","))
-                .putInt("current", game.current)
+                .putString("cells", holder.game.cells.joinToString(","))
+                .putInt("current", holder.game.current)
                 .putInt("mode", mode.ordinal)
                 .apply()
         }
@@ -86,8 +132,8 @@ class TicTacToeActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putIntArray(STATE_CELLS, game.cells)
-        outState.putInt(STATE_CURRENT, game.current)
+        outState.putIntArray(STATE_CELLS, holder.game.cells)
+        outState.putInt(STATE_CURRENT, holder.game.current)
         outState.putInt(STATE_MODE, mode.ordinal)
     }
 
@@ -96,32 +142,26 @@ class TicTacToeActivity : Activity() {
         mode = TicTacToeAi.Difficulty.entries.getOrElse(
             if (savedOrdinal >= 0) savedOrdinal else settings.ticTacToeOpponent,
         ) { TicTacToeAi.Difficulty.HUMAN }
-        opponentButton.text = "Opponent: ${modeLabel()}"
-        game = TicTacToeGame()
         val cells = saved?.getIntArray(STATE_CELLS)
         if (cells != null) {
-            game.restore(cells, saved.getInt(STATE_CURRENT))
+            holder.restore(cells, saved.getInt(STATE_CURRENT))
         }
-        board.game = game
-        render()
         scheduleAiMove()
+        checkGameEnd()
     }
 
     private fun cycleOpponent() {
+        val next = TicTacToeAi.Difficulty.entries[(mode.ordinal + 1) % TicTacToeAi.Difficulty.entries.size]
         ConfirmDialog.show(
-                    this,
-                    "Switch opponent?",
-                    "The current game will reset to ${TicTacToeAi.Difficulty.entries[(mode.ordinal + 1) % TicTacToeAi.Difficulty.entries.size].name.lowercase()}.",
-                    confirmLabel = "Switch",
-                    cancelLabel = "Cancel",
-                ) {
-            val next = TicTacToeAi.Difficulty.entries[(mode.ordinal + 1) % TicTacToeAi.Difficulty.entries.size]
+            this,
+            "Switch opponent?",
+            "The current game will reset to ${next.name.lowercase()}.",
+            confirmLabel = "Switch",
+            cancelLabel = "Cancel",
+        ) {
             mode = next
             settings.ticTacToeOpponent = next.ordinal
-            opponentButton.text = "Opponent: ${modeLabel()}"
-            game.reset()
-            board.game = game
-            render()
+            holder.reset()
             scheduleAiMove()
         }
     }
@@ -134,60 +174,163 @@ class TicTacToeActivity : Activity() {
     }
 
     private fun onCellTapped(index: Int) {
-        if (mode != TicTacToeAi.Difficulty.HUMAN && game.current == TicTacToeGame.O) return
-        if (!game.play(index)) return
-        hintView?.let {
-            GameSettings(this).markHintSeen("ttt")
-            it.visibility = View.GONE
-            hintView = null
-        }
-        Feedback.haptic(board, Feedback.HapticStrength.LIGHT)
-        board.invalidate()
-        render()
+        if (mode != TicTacToeAi.Difficulty.HUMAN && holder.game.current == TicTacToeGame.O) return
+        if (!holder.play(index)) return
+        settings.markHintSeen("ttt")
+        window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         scheduleAiMove()
+        checkGameEnd()
+    }
+
+    private fun onNewGame() {
+        holder.reset()
+        scheduleAiMove()
+        showOverlay = false
     }
 
     /** Queues the AI's move (non-HUMAN modes play O), cancelling any pending one. */
     private fun scheduleAiMove() {
-        pendingAi?.let { board.removeCallbacks(it) }
+        pendingAi?.let { aiHandler.removeCallbacks(it) }
         pendingAi = null
-        if (mode == TicTacToeAi.Difficulty.HUMAN || game.winner != TicTacToeGame.EMPTY || game.isFull) return
+        if (mode == TicTacToeAi.Difficulty.HUMAN || holder.game.winner != TicTacToeGame.EMPTY || holder.game.isFull) return
         val runnable = Runnable {
             pendingAi = null
             // Only ever move as O, and only if the position is still live (guards
             // against stale callbacks firing after a reset or a human move).
-            if (mode == TicTacToeAi.Difficulty.HUMAN || game.current != TicTacToeGame.O) return@Runnable
-            if (game.winner != TicTacToeGame.EMPTY || game.isFull) return@Runnable
-            val move = TicTacToeAi(game, mode).bestMove()
-            if (move >= 0 && game.play(move)) {
-                Feedback.haptic(board, Feedback.HapticStrength.LIGHT)
-                board.invalidate()
-                render()
+            if (mode == TicTacToeAi.Difficulty.HUMAN || holder.game.current != TicTacToeGame.O) return@Runnable
+            if (holder.game.winner != TicTacToeGame.EMPTY || holder.game.isFull) return@Runnable
+            val move = TicTacToeAi(holder.game, mode).bestMove()
+            if (move >= 0 && holder.play(move)) {
+                window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                checkGameEnd()
             }
         }
         pendingAi = runnable
-        board.postDelayed(runnable, AI_DELAY_MS)
+        aiHandler.postDelayed(runnable, AI_DELAY_MS)
     }
 
-    private fun render() {
-        status.text = when {
-            game.winner != TicTacToeGame.EMPTY ->
-                if (game.winner == TicTacToeGame.X) "X wins!" else "O wins!"
-            game.isFull -> "Draw — board is full."
-            else -> if (game.current == TicTacToeGame.X) "X to move" else "O to move"
+    /** Fires end-of-game feedback, stats and the result overlay once the game is over. */
+    private fun checkGameEnd() {
+        if (holder.game.winner == TicTacToeGame.EMPTY && !holder.game.isFull) return
+        Feedback.play(this, Feedback.Sound.SUCCESS)
+        GameStats.recordEnd(this, "ttt", won = holder.game.winner == TicTacToeGame.X)
+        showOverlay = true
+    }
+}
+
+@Composable
+private fun TicTacToeScreen(
+    holder: TicTacToeHolder,
+    palette: Palette,
+    mode: TicTacToeAi.Difficulty,
+    showHint: Boolean,
+    onCellTapped: (Int) -> Unit,
+    onCycleOpponent: () -> Unit,
+    onNewGame: () -> Unit,
+    onBack: () -> Unit,
+    onHelp: () -> Unit,
+) {
+    // Read the version so mutations of the same game instance trigger recomposition.
+    holder.version
+    var hintVisible by remember { mutableStateOf(showHint) }
+    var showConfirmOpponent by remember { mutableStateOf(false) }
+    var showConfirmNewGame by remember { mutableStateOf(false) }
+
+    val status = when {
+        holder.game.winner != TicTacToeGame.EMPTY ->
+            if (holder.game.winner == TicTacToeGame.X) "X wins!" else "O wins!"
+        holder.game.isFull -> "Draw — board is full."
+        else -> if (holder.game.current == TicTacToeGame.X) "X to move" else "O to move"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(palette.background))
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        GameTopBar(title = "Tic Tac Toe", palette = palette, onBack = onBack, onHelp = onHelp)
+
+        StatusLine(status, palette, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (hintVisible) {
+            HintLine(
+                "Get three in a row before your opponent",
+                palette,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
         }
-        if (game.winner != TicTacToeGame.EMPTY || game.isFull) {
-            Feedback.play(this, Feedback.Sound.SUCCESS)
-            GameStats.recordEnd(this, "ttt", won = game.winner == TicTacToeGame.X)
-            ResultOverlay.show(
-                this,
-                when {
-                    game.winner == TicTacToeGame.X -> "X wins!"
-                    game.winner == TicTacToeGame.O -> "O wins!"
-                    else -> "Draw"
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AndroidView(
+                factory = { context ->
+                    val view = TicTacToeBoardView(context)
+                    view.onCellTapped = { index ->
+                        onCellTapped(index)
+                        hintVisible = false
+                    }
+                    view
                 },
-                "Tap New game below for a rematch",
-            ) { }
+                update = { board ->
+                    board.game = holder.game
+                    board.invalidate()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+            )
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GameButton(
+                "Opponent: ${modeLabel(mode)}",
+                palette,
+                { showConfirmOpponent = true },
+                size = GameButtonSize.WIDE,
+                quiet = true,
+            )
+            GameButton("New game", palette, { showConfirmNewGame = true })
+            if (showConfirmOpponent) {
+                ConfirmDialog(
+                    title = "Switch opponent?",
+                    detail = "The current game will reset to ${
+                        TicTacToeAi.Difficulty.entries[(mode.ordinal + 1) % TicTacToeAi.Difficulty.entries.size].name.lowercase()
+                    }.",
+                    confirmLabel = "Switch",
+                    cancelLabel = "Cancel",
+                    onConfirm = { onCycleOpponent(); showConfirmOpponent = false },
+                    onCancel = { showConfirmOpponent = false },
+                    palette = palette,
+                )
+            }
+            if (showConfirmNewGame) {
+                ConfirmDialog(
+                    title = "New game?",
+                    detail = "Your current progress will be lost.",
+                    confirmLabel = "New game",
+                    cancelLabel = "Cancel",
+                    onConfirm = { onNewGame(); showConfirmNewGame = false },
+                    onCancel = { showConfirmNewGame = false },
+                    palette = palette,
+                )
+            }
         }
     }
+}
+
+private fun modeLabel(mode: TicTacToeAi.Difficulty): String = when (mode) {
+    TicTacToeAi.Difficulty.HUMAN -> "2 players"
+    TicTacToeAi.Difficulty.EASY -> "Easy"
+    TicTacToeAi.Difficulty.MEDIUM -> "Medium"
+    TicTacToeAi.Difficulty.HARD -> "Hard"
 }

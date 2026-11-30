@@ -51,6 +51,9 @@ class Game2048(
         spawn()
     }
 
+    /** Public read-only view of the undo depth, for UI labels. */
+    val undoDepth: Int get() = undoLimit
+
     fun setUndoLimit(limit: Int) {
         undoLimit = limit
         trimUndo()

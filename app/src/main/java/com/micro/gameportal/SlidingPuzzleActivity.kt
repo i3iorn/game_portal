@@ -1,23 +1,65 @@
 package com.micro.gameportal
 
-import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.widget.Button
-import android.widget.GridLayout
-import android.view.View
-import android.widget.TextView
+import android.view.HapticFeedbackConstants
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
  * Sliding number puzzle with a move counter, timer and best scores.
  * Board size comes from Settings; state survives rotation.
+ * Ported to Compose: the board is a pure-Compose grid of numbered cells.
  */
-class SlidingPuzzleActivity : Activity() {
+class SlidingPuzzleHolder(initial: SlidingPuzzleGame) {
+    var version by mutableIntStateOf(0)
+        private set
+    var game: SlidingPuzzleGame = initial
+        private set
+
+    /** Applies a legal tap; returns true when the move was legal. */
+    fun tap(index: Int): Boolean {
+        val moved = game.tap(index)
+        if (moved) version++
+        return moved
+    }
+
+    fun newGame() { game.newGame(); version++ }
+    fun restore(board: IntArray, moves: Int) { game.restore(board, moves); version++ }
+}
+
+class SlidingPuzzleActivity : ComponentActivity() {
 
     private companion object {
         const val TICK_MS = 500L
-        const val GRID_MAX_PX = 660
         const val KEY_BEST_MOVES = "best_moves_v2"
         const val KEY_BEST_MS = "best_ms_v2"
         const val STATE_SIZE = "size"
@@ -27,21 +69,23 @@ class SlidingPuzzleActivity : Activity() {
         const val STATE_SOLVED = "solved"
     }
 
-    private lateinit var game: SlidingPuzzleGame
-    private lateinit var cells: Array<Button>
-    private lateinit var status: TextView
+    private lateinit var holder: SlidingPuzzleHolder
     private var elapsedBaseMs = 0L
     private var startedAtMs = 0L
     private var solvedElapsedMs = -1L
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
     private var autosaveDisabled = false
-    private var hintView: TextView? = null
     private val scores by lazy { ScoreStore(this, "sliding_puzzle") }
+    private val settings by lazy { GameSettings(this) }
+
+    /** Bumped by the timer tick so Compose recomposes the status line. */
+    private var tickVersion by mutableIntStateOf(0)
+    private var showOverlay by mutableStateOf(false)
 
     private val tick = object : Runnable {
         override fun run() {
-            render()
+            tickVersion++
             handler.postDelayed(this, TICK_MS)
         }
     }
@@ -51,20 +95,49 @@ class SlidingPuzzleActivity : Activity() {
         Ui.setupEnter(this)
         val autosave = Autosave.prefs(this, "puzzle")
         val size = savedSize(savedInstanceState)
-            ?: if (autosave.contains("board")) autosave.getInt("size", GameSettings(this).puzzleSize)
-            else GameSettings(this).puzzleSize
-        game = SlidingPuzzleGame(size = size)
-        setContentView(buildContent(size))
+            ?: if (autosave.contains("board")) autosave.getInt("size", settings.puzzleSize)
+            else settings.puzzleSize
+        holder = SlidingPuzzleHolder(SlidingPuzzleGame(size = size))
         restoreOrStart(savedInstanceState)
+
+        val palette = Palette.current(this)
+        setContent {
+            MaterialTheme(colorScheme = palette.toColorScheme()) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    SlidingPuzzleScreen(
+                        holder = holder,
+                        palette = palette,
+                        tickVersion = tickVersion,
+                        showHint = !settings.hintSeen("puzzle"),
+                        statusText = ::statusText,
+                        onBack = { Ui.back(this) },
+                        onHelp = { GameHelp.show(this, "puzzle") },
+                        onCellTap = ::onCellTap,
+                        onResize = ::onResize,
+                        onNewGame = ::onNewGame,
+                        onHintSeen = { settings.markHintSeen("puzzle") },
+                    )
+                    if (showOverlay) {
+                        GameResultOverlay(
+                            title = "Solved!",
+                            detail = "${holder.game.moves} moves in ${solvedElapsedMs / 1000}s",
+                            palette = palette,
+                            onNewGame = ::onNewGame,
+                            onClose = { showOverlay = false },
+                        )
+                    }
+                }
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putInt(STATE_SIZE, game.size)
-        outState.putIntArray(STATE_BOARD, game.board)
-        outState.putInt(STATE_MOVES, game.moves)
+        outState.putInt(STATE_SIZE, holder.game.size)
+        outState.putIntArray(STATE_BOARD, holder.game.board)
+        outState.putInt(STATE_MOVES, holder.game.moves)
         outState.putLong(STATE_ELAPSED, elapsedMs())
-        outState.putBoolean(STATE_SOLVED, game.isSolved)
+        outState.putBoolean(STATE_SOLVED, holder.game.isSolved)
     }
 
     override fun onResume() {
@@ -84,11 +157,11 @@ class SlidingPuzzleActivity : Activity() {
         if (autosaveDisabled) {
             Autosave.clear(this, "puzzle")
             autosaveDisabled = false
-        } else if (!game.isSolved) {
+        } else if (!holder.game.isSolved) {
             Autosave.prefs(this, "puzzle").edit()
-                .putInt("size", game.size)
-                .putString("board", game.board.joinToString(","))
-                .putInt("moves", game.moves)
+                .putInt("size", holder.game.size)
+                .putString("board", holder.game.board.joinToString(","))
+                .putInt("moves", holder.game.moves)
                 .putLong("elapsed", elapsedBaseMs)
                 .apply()
         }
@@ -96,112 +169,58 @@ class SlidingPuzzleActivity : Activity() {
 
     private fun savedSize(saved: Bundle?): Int? = saved?.getInt(STATE_SIZE, -1)?.takeIf { it > 0 }
 
-    private fun buildContent(size: Int): android.view.View {
-        val cell = (GRID_MAX_PX / size).coerceAtLeast(56)
-        val scaffold = Ui.gameScaffold(this)
-        val root = scaffold.root
-        scaffold.controls.addView(Ui.topBar(this, "15 Puzzle", { Ui.back(this) }, { GameHelp.show(this, "puzzle") }))
-        status = Ui.status(this)
-        scaffold.controls.addView(status)
-        if (!GameSettings(this).hintSeen("puzzle")) {
-            hintView = Ui.hint(this, "Slide the tiles into order")
-            scaffold.controls.addView(hintView)
-        }
-        cells = Array(size * size) { Button(this) }
-        val grid = SquareGridLayout(this).apply {
-            columnCount = size
-            cells.forEachIndexed { index, button ->
-                button.textSize = 24f
-                button.setTextColor(Ui.theme(this@SlidingPuzzleActivity).text)
-                Ui.cell(button, Ui.theme(this@SlidingPuzzleActivity).primary)
-                button.setOnClickListener { onCellTap(index) }
-                addView(button, cellParams(index / size, index % size, 4))
-            }
-        }
-        scaffold.board.addView(grid, SquareGridLayout.fillLayoutParams())
-        Ui.addCentered(scaffold.controls, Ui.button(this, "Board: ${size}x${size}", size = Ui.ButtonSize.COMPACT, quiet = true) {
-            ConfirmDialog.show(
-                this,
-                "Change board size?",
-                "The current board and progress will be reset.",
-                confirmLabel = "Change size",
-                cancelLabel = "Keep size",
-            ) {
-                GameSettings(this).puzzleSize = nextSize(GameSettings.PUZZLE_SIZES, game.size)
-                autosaveDisabled = true
-                recreate()
-            }
-        })
-        Ui.addCentered(scaffold.controls, Ui.button(this, "New game") {
-            ConfirmDialog.show(
-                this,
-                "New game?",
-                "Your current progress will be lost.",
-                confirmLabel = "New game",
-                cancelLabel = "Cancel",
-            ) {
-                Autosave.clear(this, "puzzle")
-                game.newGame()
-                elapsedBaseMs = 0L
-                solvedElapsedMs = -1L
-                startedAtMs = System.currentTimeMillis()
-                running = true
-                handler.removeCallbacks(tick)
-                handler.postDelayed(tick, TICK_MS)
-                render()
-            }
-        })
-        return root
-    }
-
     private fun restoreOrStart(saved: Bundle?) {
         val board = saved?.getIntArray(STATE_BOARD)
         if (board != null && !saved.getBoolean(STATE_SOLVED)) {
-            game.restore(board, saved.getInt(STATE_MOVES))
+            holder.restore(board, saved.getInt(STATE_MOVES))
             elapsedBaseMs = saved.getLong(STATE_ELAPSED)
             solvedElapsedMs = -1L
         } else if (board == null && Autosave.exists(this, "puzzle", "board")) {
             val autosave = Autosave.prefs(this, "puzzle")
-            game.restore(
+            holder.restore(
                 autosave.getString("board", "")!!.split(",").map { it.toInt() }.toIntArray(),
                 autosave.getInt("moves", 0),
             )
             elapsedBaseMs = autosave.getLong("elapsed", 0L)
             solvedElapsedMs = -1L
         }
-        render()
     }
 
-    private fun onCellTap(index: Int) {
-        if (game.tap(index)) {
-            hintView?.let {
-                GameSettings(this).markHintSeen("puzzle")
-                it.visibility = View.GONE
-                hintView = null
-            }
-            Feedback.haptic(cells[index], Feedback.HapticStrength.LIGHT)
+    private fun onCellTap(index: Int): Boolean {
+        val moved = holder.tap(index)
+        if (moved) {
+            window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
-        if (game.isSolved && solvedElapsedMs < 0) {
+        if (holder.game.isSolved && solvedElapsedMs < 0) {
             solvedElapsedMs = elapsedMs()
             running = false
             handler.removeCallbacks(tick)
             Feedback.play(this, Feedback.Sound.SUCCESS)
-            scores.submit(KEY_BEST_MOVES, game.moves.toLong(), lowerIsBetter = true)
+            scores.submit(KEY_BEST_MOVES, holder.game.moves.toLong(), lowerIsBetter = true)
             scores.submit(KEY_BEST_MS, solvedElapsedMs, lowerIsBetter = true)
             GameStats.recordEnd(this, "puzzle", won = true)
             Autosave.clear(this, "puzzle")
-            ResultOverlay.show(this, "Solved!", "${game.moves} moves in ${solvedElapsedMs / 1000}s") {
-                game.newGame()
-                elapsedBaseMs = 0L
-                solvedElapsedMs = -1L
-                startedAtMs = System.currentTimeMillis()
-                running = true
-                handler.removeCallbacks(tick)
-                handler.postDelayed(tick, TICK_MS)
-                render()
-            }
+            showOverlay = true
         }
-        render()
+        return moved
+    }
+
+    private fun onResize() {
+        GameSettings(this).puzzleSize = nextSize(GameSettings.PUZZLE_SIZES, holder.game.size)
+        autosaveDisabled = true
+        recreate()
+    }
+
+    private fun onNewGame() {
+        Autosave.clear(this, "puzzle")
+        holder.newGame()
+        elapsedBaseMs = 0L
+        solvedElapsedMs = -1L
+        startedAtMs = System.currentTimeMillis()
+        running = true
+        handler.removeCallbacks(tick)
+        handler.postDelayed(tick, TICK_MS)
+        showOverlay = false
     }
 
     private fun nextSize(options: List<Int>, current: Int): Int =
@@ -220,13 +239,140 @@ class SlidingPuzzleActivity : Activity() {
         return "  Best: ${moves.toInt()} moves in ${ms / 1000}s"
     }
 
-    private fun render() {
-        cells.forEachIndexed { index, button ->
-            button.text = game.board[index].let { if (it == SlidingPuzzleGame.emptyValue(game.size)) "" else it.toString() }
+    private fun statusText(): String = when {
+        holder.game.isSolved -> "Solved in ${holder.game.moves} moves, ${elapsedMs() / 1000}s!${bestText()}"
+        else -> "${holder.game.moves} moves, ${elapsedMs() / 1000}s${bestText()}"
+    }
+}
+
+@Composable
+private fun SlidingPuzzleScreen(
+    holder: SlidingPuzzleHolder,
+    palette: Palette,
+    tickVersion: Int,
+    showHint: Boolean,
+    statusText: () -> String,
+    onBack: () -> Unit,
+    onHelp: () -> Unit,
+    onCellTap: (Int) -> Boolean,
+    onResize: () -> Unit,
+    onNewGame: () -> Unit,
+    onHintSeen: () -> Unit,
+) {
+    // Read the holder/timer version states so this scope recomposes on moves and ticks.
+    @Suppress("UNUSED_EXPRESSION")
+    holder.version
+    @Suppress("UNUSED_EXPRESSION")
+    tickVersion
+
+    var hintVisible by remember { mutableStateOf(showHint) }
+    var showConfirmNewGame by remember { mutableStateOf(false) }
+    var showConfirmResize by remember { mutableStateOf(false) }
+
+    val game = holder.game
+    val size = game.size
+    val emptyValue = SlidingPuzzleGame.emptyValue(size)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(palette.background))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp),
+    ) {
+        GameTopBar(title = "15 Puzzle", palette = palette, onBack = onBack, onHelp = onHelp)
+
+        StatusLine(statusText(), palette, modifier = Modifier.align(Alignment.CenterHorizontally))
+
+        if (hintVisible) {
+            HintLine(
+                "Slide the tiles into order",
+                palette,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
         }
-        status.text = when {
-            game.isSolved -> "Solved in ${game.moves} moves, ${elapsedMs() / 1000}s!${bestText()}"
-            else -> "${game.moves} moves, ${elapsedMs() / 1000}s${bestText()}"
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(16.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                repeat(size) { row ->
+                    Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        repeat(size) { col ->
+                            val index = row * size + col
+                            val value = game.board[index]
+                            val isTile = value != emptyValue
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .padding(4.dp)
+                                    .background(
+                                        Color(if (isTile) palette.primary else palette.surfaceDim),
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable {
+                                        val moved = onCellTap(index)
+                                        if (moved && hintVisible) {
+                                            onHintSeen()
+                                            hintVisible = false
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isTile) {
+                                    Text(
+                                        value.toString(),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = Color(palette.text),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            GameButton(
+                "Board: ${size}x${size}",
+                palette,
+                { showConfirmResize = true },
+                size = GameButtonSize.COMPACT,
+                quiet = true,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            GameButton("New game", palette, { showConfirmNewGame = true })
+            if (showConfirmResize) {
+                ConfirmDialog(
+                    title = "Change board size?",
+                    detail = "The current board and progress will be reset.",
+                    confirmLabel = "Change size",
+                    cancelLabel = "Keep size",
+                    onConfirm = { onResize() },
+                    onCancel = { showConfirmResize = false },
+                    palette = palette,
+                )
+            }
+            if (showConfirmNewGame) {
+                ConfirmDialog(
+                    title = "New game?",
+                    detail = "Your current progress will be lost.",
+                    confirmLabel = "New game",
+                    cancelLabel = "Cancel",
+                    onConfirm = { onNewGame(); showConfirmNewGame = false },
+                    onCancel = { showConfirmNewGame = false },
+                    palette = palette,
+                )
+            }
         }
     }
 }
