@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -102,8 +103,9 @@ fun MinesweeperScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(8.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.aspectRatio(field.cols.toFloat() / field.rows)) {
                 repeat(field.rows) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(field.cols) { col ->
@@ -122,7 +124,7 @@ fun MinesweeperScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f)
+                                    .fillMaxHeight()
                                     .padding(2.dp)
                                     .background(Color(background), RoundedCornerShape(6.dp))
                                     .combinedClickable(

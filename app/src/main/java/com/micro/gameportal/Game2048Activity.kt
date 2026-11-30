@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -321,11 +322,12 @@ private fun Game2048Screen(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
             val swipeThresholdPx = with(LocalDensity.current) { 60.dp.toPx() }
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .aspectRatio(1f)
                     .pointerInput(Unit) {
                         var startX = 0f
                         var startY = 0f
@@ -358,8 +360,7 @@ private fun Game2048Screen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f)
-                                    .padding(4.dp)
+                                    .fillMaxHeight()
                                     .background(
                                         if (v == 0) Color(palette.surfaceDim) else tile2048Color(v),
                                         RoundedCornerShape(10.dp),

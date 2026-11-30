@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -196,8 +197,9 @@ private fun LightsOutScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.aspectRatio(1f)) {
                 repeat(holder.game.size) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(holder.game.size) { col ->
@@ -205,8 +207,7 @@ private fun LightsOutScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f)
-                                    .padding(4.dp)
+                                    .fillMaxHeight()
                                     .background(
                                         Color(
                                             if (holder.game.lights[index]) palette.accent else palette.surfaceDim,

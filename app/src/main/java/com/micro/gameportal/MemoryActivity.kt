@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -231,8 +232,9 @@ private fun MemoryScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(16.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.aspectRatio(1f)) {
                 repeat(4) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(4) { col ->
@@ -242,8 +244,7 @@ private fun MemoryScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(1f)
-                                    .padding(4.dp)
+                                    .fillMaxHeight()
                                     .background(
                                         Color(if (open) palette.primary else palette.surfaceDim),
                                         RoundedCornerShape(10.dp),
