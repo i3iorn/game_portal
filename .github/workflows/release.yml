@@ -53,8 +53,16 @@ jobs:
           -PappVersionName="${{ steps.tag.outputs.version_name }}"
           -PappVersionCode="${{ steps.tag.outputs.version_code }}"
 
+      - name: Create update.json
+        run: |
+          printf '{"versionName":"%s","versionCode":%s,"apk":"app-release.apk"}\n' \
+            "${{ steps.tag.outputs.version_name }}" \
+            "${{ steps.tag.outputs.version_code }}" > update.json
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ github.ref_name }}
-          files: app/build/outputs/apk/release/*.apk
+          files: |
+            app/build/outputs/apk/release/*.apk
+            update.json
