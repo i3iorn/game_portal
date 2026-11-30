@@ -13,6 +13,7 @@ class GameSettings(private val context: Context) {
         )
         val PUZZLE_SIZES = listOf(3, 4, 5)
         val LIGHTS_OUT_SIZES = listOf(3, 4, 5, 6)
+        val NONOGRAM_SIZES = listOf(5, 8, 10)
         val TTT_OPPONENTS = listOf("2 players", "Easy", "Medium", "Hard")
     }
 
@@ -43,6 +44,11 @@ class GameSettings(private val context: Context) {
     /** One-time hint bookkeeping, keyed per game. */
     fun hintSeen(key: String): Boolean = prefs.getBoolean("hint_$key", false)
     fun markHintSeen(key: String) = prefs.edit().putBoolean("hint_$key", true).apply()
+
+    /** Nonogram grid edge length. */
+    var nonogramSize: Int
+        get() = prefs.getInt("nonogram_size", 5)
+        set(value) = prefs.edit().putInt("nonogram_size", value).apply()
 
     /** 2048-specific: board size and undo depth. */
     var boardSize2048: Int

@@ -95,4 +95,32 @@ object GamePreviewDraw {
         canvas.drawCircle(s * 0.3f, s * 0.7f, s * 0.07f, fill(RED))
         canvas.drawCircle(s * 0.7f, s * 0.5f, s * 0.07f, fill(YELLOW))
     }
+
+    fun reversi(canvas: Canvas, s: Float) {
+        val line = stroke(canvas, s * 0.03f)
+        (1..3).forEach { i ->
+            val v = s * (0.2f + i * 0.15f)
+            canvas.drawLine(v, s * 0.2f, v, s * 0.8f, line)
+            canvas.drawLine(s * 0.2f, v, s * 0.8f, v, line)
+        }
+        canvas.drawRect(s * 0.2f, s * 0.2f, s * 0.8f, s * 0.8f, line)
+        canvas.drawCircle(s * 0.35f, s * 0.35f, s * 0.07f, fill(0xFF1C2024.toInt()))
+        canvas.drawCircle(s * 0.65f, s * 0.35f, s * 0.07f, fill(0xFFE3E8EE.toInt()))
+        canvas.drawCircle(s * 0.65f, s * 0.65f, s * 0.07f, fill(0xFF1C2024.toInt()))
+        canvas.drawCircle(s * 0.35f, s * 0.65f, s * 0.07f, fill(0xFFE3E8EE.toInt()))
+    }
+
+    fun nonogram(canvas: Canvas, s: Float) {
+        val paint = stroke(canvas, s * 0.03f)
+        canvas.drawRect(s * 0.25f, s * 0.25f, s * 0.85f, s * 0.85f, paint)
+        (1..2).forEach { i ->
+            val v = s * (0.25f + i * 0.2f)
+            canvas.drawLine(v, s * 0.25f, v, s * 0.85f, paint)
+            canvas.drawLine(s * 0.25f, v, s * 0.85f, v, paint)
+        }
+        fill(BLUE).let {
+            canvas.drawRect(s * 0.35f, s * 0.35f, s * 0.55f, s * 0.55f, it)
+            canvas.drawRect(s * 0.55f, s * 0.65f, s * 0.75f, s * 0.75f, it)
+        }
+    }
 }

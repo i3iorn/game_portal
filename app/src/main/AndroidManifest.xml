@@ -25,5 +25,7 @@
         <activity android:name=".LightsOutActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".ConnectFourActivity" android:exported="false" />
+        <activity android:name=".ReversiActivity" android:exported="false" />
+        <activity android:name=".NonogramActivity" android:exported="false" />
     </application>
 </manifest>

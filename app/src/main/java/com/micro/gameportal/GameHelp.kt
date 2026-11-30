@@ -28,6 +28,14 @@ object GameHelp {
         "connect4" to ("Tap a column to drop your disc; gravity fills the lowest free " +
             "slot. First to connect four in a row — across, up, or diagonally — wins. " +
             "RED always moves first."),
+        "reversi" to ("Place a disc so it brackets one or more of the opponent's discs " +
+            "in a straight line — every bracketed disc flips to your color. If you have " +
+            "no legal move, your turn is skipped. Most discs on the board when neither " +
+            "side can move wins."),
+        "nonogram" to ("The numbers beside each row and column give the sizes of the " +
+            "consecutive filled runs, in order. Tap to fill a cell, long-press to mark " +
+            "it with an X when you know it must stay empty. Fill every correct cell to " +
+            "solve the picture."),
     )
 
     fun show(activity: Activity, key: String) {

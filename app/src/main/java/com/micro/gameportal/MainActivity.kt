@@ -57,6 +57,8 @@ private val games = listOf(
     GameSpec("Minesweeper", "mines", MinefieldActivity::class.java, GamePreviewDraw::minesweeper),
     GameSpec("Lights Out", "lights", LightsOutActivity::class.java, GamePreviewDraw::lightsOut),
     GameSpec("Connect Four", "connect4", ConnectFourActivity::class.java, GamePreviewDraw::connectFour),
+    GameSpec("Reversi", "reversi", ReversiActivity::class.java, GamePreviewDraw::reversi),
+    GameSpec("Nonogram", "nonogram", NonogramActivity::class.java, GamePreviewDraw::nonogram),
 )
 
 /** Home screen listing the games, rebuilt in Compose (12 migration step 2). */
