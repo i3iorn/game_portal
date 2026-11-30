@@ -2,6 +2,7 @@ package com.micro.gameportal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,52 @@ fun quietGameButtonColors(palette: Palette) = ButtonDefaults.buttonColors(
     containerColor = Color(palette.surface),
     contentColor = Color(palette.text),
 )
+
+@Composable
+fun ConfirmDialog(
+    title: String,
+    detail: String,
+    confirmLabel: String = "Reset",
+    cancelLabel: String = "Cancel",
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    palette: Palette,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(24.dp)
+                .background(Color(palette.surface), RoundedCornerShape(18.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = Color(palette.text))
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(palette.textDim),
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Button(onClick = onCancel, colors = quietGameButtonColors(palette)) {
+                    Text(cancelLabel)
+                }
+                Spacer(modifier = Modifier.padding(start = 8.dp))
+                Button(onClick = { onConfirm(); onCancel() }, colors = gameButtonColors(palette)) {
+                    Text(confirmLabel)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun GameTopBar(
@@ -93,6 +140,7 @@ fun GameResultOverlay(
     detail: String,
     palette: Palette,
     onNewGame: () -> Unit,
+    onKeepPlaying: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
@@ -114,8 +162,15 @@ fun GameResultOverlay(
                 color = Color(palette.textDim),
                 modifier = Modifier.padding(vertical = 12.dp),
             )
-            Button(onClick = onNewGame, colors = gameButtonColors(palette)) {
-                Text("New game")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onKeepPlaying != null) {
+                    Button(onClick = onKeepPlaying, colors = quietGameButtonColors(palette)) {
+                        Text("Keep playing")
+                    }
+                }
+                Button(onClick = onNewGame, colors = gameButtonColors(palette)) {
+                    Text("New game")
+                }
             }
         }
     }

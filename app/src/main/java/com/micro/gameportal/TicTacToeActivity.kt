@@ -46,10 +46,18 @@ class TicTacToeActivity : Activity() {
         opponentButton = Ui.button(this, "", size = Ui.ButtonSize.WIDE) { cycleOpponent() }
         Ui.addCentered(scaffold.controls, opponentButton)
         Ui.addCentered(scaffold.controls, Ui.button(this, "New game", size = Ui.ButtonSize.WIDE) {
-            game.reset()
-            board.game = game
-            render()
-            scheduleAiMove()
+            ConfirmDialog.show(
+                this,
+                "New game?",
+                "Your current progress will be lost.",
+                confirmLabel = "New game",
+                cancelLabel = "Cancel",
+            ) {
+                game.reset()
+                board.game = game
+                render()
+                scheduleAiMove()
+            }
         })
         setContentView(root)
         restoreOrStart(savedInstanceState)

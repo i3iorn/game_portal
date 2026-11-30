@@ -53,29 +53,49 @@ class Game2048Activity : Activity() {
         }
         actions.addView(Ui.button(this, "Undo", size = Ui.ButtonSize.COMPACT, quiet = true) {
             if (game.undo()) render()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = Ui.dp(this@Game2048Activity, 8f)
         })
         actions.addView(Ui.button(this, "New game") {
-            ResultOverlay.dismiss()
-            winShown = false
-            previousBoard = null
-            Autosave.clear(this, "2048")
-            game.newGame()
-            render()
+            ConfirmDialog.show(
+                this,
+                "New game?",
+                "Your current progress will be lost.",
+                confirmLabel = "New game",
+                cancelLabel = "Cancel",
+            ) {
+                Autosave.clear(this, "2048")
+                game.newGame()
+                render()
+            }
         })
-        Ui.addCentered(
-            scaffold.controls,
-            Ui.button(this, "Board: ${game.size}x${game.size}", size = Ui.ButtonSize.WIDE, quiet = true) {
+        Ui.addCentered(scaffold.controls, Ui.button(this, "Board: ${game.size}x${game.size}", size = Ui.ButtonSize.WIDE, quiet = true) {
+            ConfirmDialog.show(
+                this,
+                "Change board size?",
+                "The current board and progress will be reset.",
+                confirmLabel = "Change size",
+                cancelLabel = "Keep size",
+            ) {
                 val options = listOf(4, 5)
                 settings.boardSize2048 = options[(options.indexOf(settings.boardSize2048).coerceAtLeast(0) + 1) % options.size]
                 autosaveDisabled = true
                 recreate()
-            },
-        )
+            }
+        })
         undoLimitButton = Ui.button(this, "Undo limit: ${undoLabel(settings.undoLimit2048)}", size = Ui.ButtonSize.WIDE, quiet = true) {
+            ConfirmDialog.show(
+                this,
+                "Change undo limit?",
+                "The current board and progress will be reset.",
+                confirmLabel = "Change limit",
+                cancelLabel = "Keep limit",
+            ) {
                 val options = listOf(1, 3, Game2048.UNDO_UNLIMITED)
                 settings.undoLimit2048 = options[(options.indexOf(settings.undoLimit2048) + 1) % options.size]
                 game.setUndoLimit(settings.undoLimit2048)
                 opponentRelabel()
+            }
         }
         Ui.addCentered(scaffold.controls, undoLimitButton!!)
         Ui.addCentered(scaffold.controls, actions)

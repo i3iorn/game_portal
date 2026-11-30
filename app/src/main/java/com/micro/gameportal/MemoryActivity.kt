@@ -171,6 +171,7 @@ private fun MemoryScreen(
 ) {
     var hintVisible by remember { mutableStateOf(showHint) }
     var revealed by remember { mutableStateOf(setOf<Int>()) }
+    var showConfirmNewGame by remember { mutableStateOf(false) }
     val buttonColors = buttonColors(palette)
 
     fun onCellTap(index: Int) {
@@ -274,11 +275,17 @@ private fun MemoryScreen(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Button(onClick = {
-                onNewGame()
-                revealed = emptySet()
-            }, colors = buttonColors) {
+            Button(onClick = { showConfirmNewGame = true }, colors = buttonColors) {
                 Text("New game")
+            }
+            if (showConfirmNewGame) {
+                ConfirmDialog(
+                    title = "New game?",
+                    detail = "Your current progress will be lost.",
+                    onConfirm = { onNewGame(); showConfirmNewGame = false },
+                    onCancel = { showConfirmNewGame = false },
+                    palette = palette,
+                )
             }
         }
     }

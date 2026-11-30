@@ -38,21 +38,38 @@ class ConnectFourActivity : Activity() {
         }
         scaffold.board.addView(board, SquareGridLayout.fillLayoutParams())
         opponentButton = Ui.button(this, "Opponent: off", size = Ui.ButtonSize.WIDE) {
-            aiEnabled = !aiEnabled
-            opponentButton?.text = "Opponent: ${if (aiEnabled) "on" else "off"}"
-            pendingAi?.let { board.removeCallbacks(it) }
-            pendingAi = null
-            game.newGame()
-            board.game = game
-            render()
+            ConfirmDialog.show(
+                this,
+                "Switch opponent?",
+                if (aiEnabled) "The current game will reset for the AI opponent."
+                else "The current game will reset for two players.",
+                confirmLabel = "Switch",
+                cancelLabel = "Cancel",
+            ) {
+                aiEnabled = !aiEnabled
+                opponentButton?.text = "Opponent: ${if (aiEnabled) "on" else "off"}"
+                pendingAi?.let { board.removeCallbacks(it) }
+                pendingAi = null
+                game.newGame()
+                board.game = game
+                render()
+            }
         }
         scaffold.controls.addView(opponentButton)
         scaffold.controls.addView(
             Ui.button(this, "New game") {
-                Autosave.clear(this, "connect4")
-                game.newGame()
-                board.game = game
-                render()
+                ConfirmDialog.show(
+                    this,
+                    "New game?",
+                    "Your current progress will be lost.",
+                    confirmLabel = "New game",
+                    cancelLabel = "Cancel",
+                ) {
+                    Autosave.clear(this, "connect4")
+                    game.newGame()
+                    board.game = game
+                    render()
+                }
             },
         )
         setContentView(root)

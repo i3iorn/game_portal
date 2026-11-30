@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.Toast
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -94,6 +95,9 @@ object Ui {
         activity.finish()
         activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
+
+    /** Short toast feedback for actions with no visible state change. */
+    fun toast(activity: Activity, text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
 
     /** Slim top row: back arrow + screen title (+ optional help button). */
     fun topBar(activity: Activity, title: String, onBack: () -> Unit, onHelp: (() -> Unit)? = null): View {
@@ -270,8 +274,11 @@ object Ui {
             dp(activity, size.heightDp.toFloat()),
         )
         if (size == ButtonSize.COMPACT) minimumWidth = dp(activity, 112f)
-        setOnClickListener { onClick() }
-    }
+                setOnClickListener {
+                    Feedback.haptic(it, Feedback.HapticStrength.LIGHT)
+                    onClick()
+                }
+            }
 
     /** Card-style container for home screen rows. */
     fun card(activity: Activity, content: View): View = MaterialCardView(activity).apply {

@@ -2,6 +2,8 @@ package com.micro.gameportal
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +51,10 @@ fun MinesweeperScreen(
 ) {
     val field = holder.field
     val buttonColors = gameButtonColors(palette)
+
+    // Confirmation state for destructive resets.
+    var showConfirmField by remember { mutableStateOf(false) }
+    var showConfirmNewGame by remember { mutableStateOf(false) }
 
     // Ticks the status line while the clock runs.
     var tick by remember { mutableIntStateOf(0) }
@@ -156,13 +162,34 @@ fun MinesweeperScreen(
                 Text("Flag mode: ${if (flagMode) "on" else "off"}")
             }
             Button(
-                onClick = { onChangeField((preset + 1) % GameSettings.MINESWEEPER_PRESETS.size) },
+                onClick = { showConfirmField = true },
                 colors = quietGameButtonColors(palette),
             ) {
                 Text("Field: ${GameSettings.MINESWEEPER_PRESETS[preset]}")
             }
-            Button(onClick = onNewGame, colors = buttonColors) {
+            // Field change resets the whole board.
+            if (showConfirmField) {
+                ConfirmDialog(
+                    title = "Change field?",
+                    detail = "The current board and progress will be reset.",
+                    confirmLabel = "Change field",
+                    cancelLabel = "Keep field",
+                    onConfirm = { onChangeField((preset + 1) % GameSettings.MINESWEEPER_PRESETS.size); showConfirmField = false },
+                    onCancel = { showConfirmField = false },
+                    palette = palette,
+                )
+            }
+            Button(onClick = { showConfirmNewGame = true }, colors = buttonColors) {
                 Text("New game")
+            }
+            if (showConfirmNewGame) {
+                ConfirmDialog(
+                    title = "New game?",
+                    detail = "Your current progress will be lost.",
+                    onConfirm = { onNewGame(); showConfirmNewGame = false },
+                    onCancel = { showConfirmNewGame = false },
+                    palette = palette,
+                )
             }
         }
     }

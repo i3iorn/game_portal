@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -156,6 +157,8 @@ private fun LightsOutScreen(
     onNewGame: () -> Unit,
 ) {
     var hintVisible by mutableStateOf(showHint)
+    var showConfirmNewGame by mutableStateOf(false)
+    var showConfirmResize by mutableStateOf(false)
     val status = if (holder.game.isSolved) "Solved in ${holder.game.moves} moves!$bestText"
     else "${holder.game.moves} moves — turn all lights off$bestText"
 
@@ -227,12 +230,34 @@ private fun LightsOutScreen(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Button(onClick = { onResize(nextSize(GameSettings.LIGHTS_OUT_SIZES, holder.game.size)) }, colors = buttonColors) {
+            Button(onClick = { showConfirmResize = true }, colors = buttonColors) {
                 Text("Size: ${holder.game.size}x${holder.game.size}")
             }
             Spacer(modifier = Modifier.padding(4.dp))
-            Button(onClick = onNewGame, colors = buttonColors) {
+            Button(onClick = { showConfirmNewGame = true }, colors = buttonColors) {
                 Text("New game")
+            }
+            if (showConfirmResize) {
+                ConfirmDialog(
+                    title = "Change board size?",
+                    detail = "The current board and progress will be reset.",
+                    confirmLabel = "Change size",
+                    cancelLabel = "Keep size",
+                    onConfirm = { onResize(nextSize(GameSettings.LIGHTS_OUT_SIZES, holder.game.size)); showConfirmResize = false },
+                    onCancel = { showConfirmResize = false },
+                    palette = palette,
+                )
+            }
+            if (showConfirmNewGame) {
+                ConfirmDialog(
+                    title = "New game?",
+                    detail = "Your current progress will be lost.",
+                    confirmLabel = "New game",
+                    cancelLabel = "Cancel",
+                    onConfirm = { onNewGame(); showConfirmNewGame = false },
+                    onCancel = { showConfirmNewGame = false },
+                    palette = palette,
+                )
             }
         }
     }
@@ -255,6 +280,7 @@ private fun ResultOverlayCompose(
     detail: String,
     palette: Palette,
     onNewGame: () -> Unit,
+    onKeepPlaying: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
@@ -276,8 +302,15 @@ private fun ResultOverlayCompose(
                 color = Color(palette.textDim),
                 modifier = Modifier.padding(vertical = 12.dp),
             )
-            Button(onClick = onNewGame, colors = buttonColors(palette)) {
-                Text("New game")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onKeepPlaying != null) {
+                    Button(onClick = onKeepPlaying, colors = quietGameButtonColors(palette)) {
+                        Text("Keep playing")
+                    }
+                }
+                Button(onClick = onNewGame, colors = gameButtonColors(palette)) {
+                    Text("New game")
+                }
             }
         }
     }

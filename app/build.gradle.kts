@@ -9,10 +9,15 @@ plugins {
 // Local defaults track the current release and the versionCode is derived
 // from the same version, so debug installs never downgrade against a
 // CI-built release APK.
-val appVersionName: String = (project.findProperty("appVersionName") as String?) ?: "0.3.1"
-val defaultVersionCode: Int = appVersionName.split(".").let { (major, minor, patch) ->
+// Pre-release builds use a suffix like "0.5.0-pre.3"; the numeric part
+// drives the versionCode and the pre-release counter is folded in so a
+// pre-release never outranks the final release.
+val appVersionName: String = (project.findProperty("appVersionName") as String?) ?: "0.5.0"
+val preReleaseSuffix: String? = appVersionName.substringAfter("-pre.", "").takeIf { appVersionName.contains("-pre.") }
+val baseVersion: String = appVersionName.substringBefore("-pre.")
+val defaultVersionCode: Int = baseVersion.split(".").let { (major, minor, patch) ->
     major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
-}
+} + (preReleaseSuffix?.toIntOrNull() ?: 0)
 val appVersionCode: Int = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: defaultVersionCode
 
 // Release signing from keystore/keystore.properties (gitignored); falls back to unsigned.
@@ -77,4 +82,27 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.3")
     testImplementation("junit:junit:4.13.2")
+}
+
+// Pre-release publishing: build a signed release APK with a -pre.N suffix
+// and emit an update.json the app's OTA checker can consume. Run with:
+//   ./gradlew preRelease -PappVersionName=0.5.0-pre.1
+// The APK lands in app/build/outputs/apk/preRelease/ and update.json is
+// written next to it. Nothing is uploaded; wire the upload step in CI.
+tasks.register("preRelease") {
+    group = "publishing"
+    description = "Assemble a signed pre-release APK and emit update.json."
+    dependsOn("assembleRelease")
+    doLast {
+        val preName = appVersionName
+        val outDir = layout.buildDirectory.dir("outputs/apk/preRelease").get().asFile
+        outDir.mkdirs()
+        val sourceApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile
+        val targetApk = File(outDir, "game_portal-$preName.apk")
+        sourceApk.copyTo(targetApk, overwrite = true)
+        val updateJson = """{"versionName":"$preName","versionCode":$appVersionCode,"apk":"${targetApk.name}"}"""
+        File(outDir, "update.json").writeText(updateJson)
+        println("Pre-release APK: ${targetApk.absolutePath}")
+        println("update.json: ${File(outDir, "update.json").absolutePath}")
+    }
 }

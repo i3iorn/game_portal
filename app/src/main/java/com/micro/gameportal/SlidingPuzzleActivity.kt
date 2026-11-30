@@ -119,24 +119,37 @@ class SlidingPuzzleActivity : Activity() {
             }
         }
         scaffold.board.addView(grid, SquareGridLayout.fillLayoutParams())
-        Ui.addCentered(
-            scaffold.controls,
-            Ui.button(this, "Board: ${size}x${size}", size = Ui.ButtonSize.COMPACT, quiet = true) {
+        Ui.addCentered(scaffold.controls, Ui.button(this, "Board: ${size}x${size}", size = Ui.ButtonSize.COMPACT, quiet = true) {
+            ConfirmDialog.show(
+                this,
+                "Change board size?",
+                "The current board and progress will be reset.",
+                confirmLabel = "Change size",
+                cancelLabel = "Keep size",
+            ) {
                 GameSettings(this).puzzleSize = nextSize(GameSettings.PUZZLE_SIZES, game.size)
                 autosaveDisabled = true
                 recreate()
-            },
-        )
+            }
+        })
         Ui.addCentered(scaffold.controls, Ui.button(this, "New game") {
-            Autosave.clear(this, "puzzle")
-            game.newGame()
-            elapsedBaseMs = 0L
-            solvedElapsedMs = -1L
-            startedAtMs = System.currentTimeMillis()
-            running = true
-            handler.removeCallbacks(tick)
-            handler.postDelayed(tick, TICK_MS)
-            render()
+            ConfirmDialog.show(
+                this,
+                "New game?",
+                "Your current progress will be lost.",
+                confirmLabel = "New game",
+                cancelLabel = "Cancel",
+            ) {
+                Autosave.clear(this, "puzzle")
+                game.newGame()
+                elapsedBaseMs = 0L
+                solvedElapsedMs = -1L
+                startedAtMs = System.currentTimeMillis()
+                running = true
+                handler.removeCallbacks(tick)
+                handler.postDelayed(tick, TICK_MS)
+                render()
+            }
         })
         return root
     }
