@@ -68,12 +68,11 @@ fun ConfirmDialog(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             ) {
                 Button(onClick = onCancel, colors = quietGameButtonColors(palette)) {
                     Text(cancelLabel)
                 }
-                Spacer(modifier = Modifier.padding(start = 8.dp))
                 Button(onClick = { onConfirm(); onCancel() }, colors = gameButtonColors(palette)) {
                     Text(confirmLabel)
                 }
@@ -95,7 +94,7 @@ fun GameTopBar(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .background(Color(palette.surfaceDim), RoundedCornerShape(10.dp))
                 .clickable { onBack() },
             contentAlignment = Alignment.Center,
@@ -105,7 +104,7 @@ fun GameTopBar(
         if (onHelp != null) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .background(Color(palette.surfaceDim), RoundedCornerShape(10.dp))
                     .clickable { onHelp() },
                 contentAlignment = Alignment.Center,

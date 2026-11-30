@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -82,7 +83,7 @@ class LightsOutActivity : ComponentActivity() {
                         onNewGame = ::onNewGame,
                     )
                     if (showOverlay) {
-                        ResultOverlayCompose(
+                        GameResultOverlay(
                             title = "Solved!",
                             detail = "${holder.game.moves} moves",
                             palette = palette,
@@ -169,17 +170,10 @@ private fun LightsOutScreen(
             .fillMaxSize()
             .background(Color(palette.background))
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp, 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SquareIconButton(label = "←", palette = palette, onClick = onBack)
-            Text("Lights Out", color = Color(palette.text), modifier = Modifier.padding(start = 12.dp))
-            Spacer(modifier = Modifier.weight(1f))
-            SquareIconButton(label = "?", palette = palette, onClick = onHelp)
-        }
+        GameTopBar(title = "Lights Out", palette = palette, onBack = onBack, onHelp = onHelp)
 
         Text(
             status,
@@ -258,59 +252,6 @@ private fun LightsOutScreen(
                     onCancel = { showConfirmNewGame = false },
                     palette = palette,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SquareIconButton(label: String, palette: Palette, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .background(Color(palette.surfaceDim), RoundedCornerShape(10.dp))
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) { Text(label, color = Color(palette.text)) }
-}
-
-@Composable
-private fun ResultOverlayCompose(
-    title: String,
-    detail: String,
-    palette: Palette,
-    onNewGame: () -> Unit,
-    onKeepPlaying: (() -> Unit)? = null,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0x99000000)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(24.dp)
-                .background(Color(palette.surface), RoundedCornerShape(18.dp))
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, color = Color(palette.text))
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(palette.textDim),
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onKeepPlaying != null) {
-                    Button(onClick = onKeepPlaying, colors = quietGameButtonColors(palette)) {
-                        Text("Keep playing")
-                    }
-                }
-                Button(onClick = onNewGame, colors = gameButtonColors(palette)) {
-                    Text("New game")
-                }
             }
         }
     }

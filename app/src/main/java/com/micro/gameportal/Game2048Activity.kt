@@ -52,7 +52,8 @@ class Game2048Activity : Activity() {
             gravity = Gravity.CENTER
         }
         actions.addView(Ui.button(this, "Undo", size = Ui.ButtonSize.COMPACT, quiet = true) {
-            if (game.undo()) render()
+            if (!game.undo()) Ui.toast(this@Game2048Activity, "Undo unavailable")
+            else render()
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).marginEnd = Ui.dp(this@Game2048Activity, 8f)
         })
@@ -206,7 +207,7 @@ class Game2048Activity : Activity() {
             game.status == Game2048.WIN && !winShown -> {
                 winShown = true
                 GameStats.recordEnd(this, "2048", won = true)
-                ResultOverlay.show(this, "2048!", "Score ${game.score} — keep going for more") { }
+                ResultOverlay.show(this, "2048!", "Score ${game.score} — keep going for more") { game.newGame(); render() }
             }
         }
     }

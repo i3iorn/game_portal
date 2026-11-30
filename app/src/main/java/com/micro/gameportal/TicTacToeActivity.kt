@@ -34,7 +34,7 @@ class TicTacToeActivity : Activity() {
         val scaffold = Ui.gameScaffold(this)
         val root = scaffold.root
         scaffold.controls.addView(Ui.topBar(this, "Tic-Tac-Toe", { Ui.back(this) }, { GameHelp.show(this, "ttt") }))
-        status = Ui.status(this).apply { setTextColor(Color.DKGRAY) }
+        status = Ui.status(this).apply { setTextColor(Ui.theme(this@TicTacToeActivity).textDim) }
         board = TicTacToeBoardView(this).apply { background = Ui.rounded(this@TicTacToeActivity, Ui.theme(this@TicTacToeActivity).surface, radiusDp = 14f, ripple = false) }
         board.onCellTapped = ::onCellTapped
         scaffold.controls.addView(status)
@@ -108,14 +108,22 @@ class TicTacToeActivity : Activity() {
     }
 
     private fun cycleOpponent() {
-        val next = TicTacToeAi.Difficulty.entries[(mode.ordinal + 1) % TicTacToeAi.Difficulty.entries.size]
-        mode = next
-        settings.ticTacToeOpponent = next.ordinal
-        opponentButton.text = "Opponent: ${modeLabel()}"
-        game.reset()
-        board.game = game
-        render()
-        scheduleAiMove()
+        ConfirmDialog.show(
+                    this,
+                    "Switch opponent?",
+                    "The current game will reset to ${TicTacToeAi.Difficulty.entries[(mode.ordinal + 1) % TicTacToeAi.Difficulty.entries.size].name.lowercase()}.",
+                    confirmLabel = "Switch",
+                    cancelLabel = "Cancel",
+                ) {
+            val next = TicTacToeAi.Difficulty.entries[(mode.ordinal + 1) % TicTacToeAi.Difficulty.entries.size]
+            mode = next
+            settings.ticTacToeOpponent = next.ordinal
+            opponentButton.text = "Opponent: ${modeLabel()}"
+            game.reset()
+            board.game = game
+            render()
+            scheduleAiMove()
+        }
     }
 
     private fun modeLabel(): String = when (mode) {

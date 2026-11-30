@@ -21,9 +21,9 @@ import com.google.android.material.card.MaterialCardView
  * in Settings); buttons use a fixed size scale: 4 width classes x 3 height
  * classes, of which 5 combinations are used:
  *
- *   COMPACT  112dp x 40dp  (intrinsic width, min 112) — small/secondary actions
- *   MEDIUM   168dp x 44dp  — standard actions (New game)
- *   WIDE     232dp x 44dp  — prominent actions with long labels
+ *   COMPACT  112dp x 44dp  (intrinsic width, min 112) — small/secondary actions
+ *   MEDIUM   168dp x 48dp  — standard actions (New game)
+ *   WIDE     232dp x 48dp  — prominent actions with long labels
  *   TALL     168dp x 52dp  — reserved for future emphasis
  *   FILL     match x 52dp  — stretch to row width
  */
@@ -114,7 +114,7 @@ object Ui {
                 setTextColor(palette.text)
                 gravity = Gravity.CENTER
                 background = rounded(activity, palette.surfaceDim, ripple = true)
-                layoutParams = LinearLayout.LayoutParams(dp(activity, 44f), dp(activity, 44f))
+                layoutParams = LinearLayout.LayoutParams(dp(activity, 48f), dp(activity, 48f))
                 setOnClickListener { onBack() }
             },
         )
@@ -138,12 +138,12 @@ object Ui {
                     setTextColor(palette.text)
                     gravity = Gravity.CENTER
                     background = rounded(activity, palette.surfaceDim, ripple = true)
-                    layoutParams = LinearLayout.LayoutParams(dp(activity, 44f), dp(activity, 44f)).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(activity, 48f), dp(activity, 48f)).apply {
                         marginStart = dp(activity, 8f)
                     }
                     setOnClickListener { onHelp() }
                 },
-                LinearLayout.LayoutParams(dp(activity, 44f), dp(activity, 44f)).apply {
+                LinearLayout.LayoutParams(dp(activity, 48f), dp(activity, 48f)).apply {
                     marginStart = dp(activity, 8f)
                 },
             )
@@ -234,9 +234,9 @@ object Ui {
 
     /** The button size scale (see class doc). */
     enum class ButtonSize(val widthDp: Int?, val heightDp: Int) {
-        COMPACT(112, 40), // intrinsic width, min 112
-        MEDIUM(168, 44),
-        WIDE(232, 44),
+        COMPACT(112, 44), // intrinsic width, min 112
+        MEDIUM(168, 48),
+        WIDE(232, 48),
         TALL(168, 52),
         FILL(null, 52),
     }
@@ -274,11 +274,11 @@ object Ui {
             dp(activity, size.heightDp.toFloat()),
         )
         if (size == ButtonSize.COMPACT) minimumWidth = dp(activity, 112f)
-                setOnClickListener {
-                    Feedback.haptic(it, Feedback.HapticStrength.LIGHT)
-                    onClick()
-                }
-            }
+        setOnClickListener {
+            Feedback.haptic(it, Feedback.HapticStrength.LIGHT)
+            onClick()
+        }
+    }
 
     /** Card-style container for home screen rows. */
     fun card(activity: Activity, content: View): View = MaterialCardView(activity).apply {

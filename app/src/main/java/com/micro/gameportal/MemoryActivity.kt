@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -121,7 +122,7 @@ class MemoryActivity : ComponentActivity() {
                         scope = scope,
                     )
                     if (showOverlay) {
-                        ResultCard(
+                        GameResultOverlay(
                             title = "Cleared!",
                             detail = "All pairs found",
                             palette = palette,
@@ -204,17 +205,10 @@ private fun MemoryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(palette.background))
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp, 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SquareIconButton(label = "←", palette = palette, onClick = onBack)
-            Text("Memory Match", color = Color(palette.text), modifier = Modifier.padding(start = 12.dp))
-            Spacer(modifier = Modifier.weight(1f))
-            SquareIconButton(label = "?", palette = palette, onClick = onHelp)
-        }
+        GameTopBar(title = "Memory Match", palette = palette, onBack = onBack, onHelp = onHelp)
 
         Text(
             if (holder.game.isCleared) "Cleared! All pairs found."
@@ -286,51 +280,6 @@ private fun MemoryScreen(
                     onCancel = { showConfirmNewGame = false },
                     palette = palette,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SquareIconButton(label: String, palette: Palette, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .background(Color(palette.surfaceDim), RoundedCornerShape(10.dp))
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) { Text(label, color = Color(palette.text)) }
-}
-
-@Composable
-private fun ResultCard(
-    title: String,
-    detail: String,
-    palette: Palette,
-    onNewGame: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0x99000000)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(24.dp)
-                .background(Color(palette.surface), RoundedCornerShape(18.dp))
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, color = Color(palette.text))
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(palette.textDim),
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-            Button(onClick = onNewGame, colors = buttonColors(palette)) {
-                Text("New game")
             }
         }
     }

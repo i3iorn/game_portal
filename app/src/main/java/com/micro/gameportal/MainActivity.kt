@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -100,6 +102,7 @@ private fun HomeContent(
             .fillMaxSize()
             .background(Color(palette.background))
             .statusBarsPadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -157,21 +160,18 @@ private fun GameCard(
         )
         Spacer(modifier = Modifier.size(12.dp))
         Column(verticalArrangement = Arrangement.Center) {
-            Button(
-                onClick = onClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(palette.primary),
-                    contentColor = Color(palette.text),
-                ),
-            ) {
-                Text(title.uppercase())
-            }
+            Text(
+                title.uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color(palette.primary),
+            )
             stats?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(palette.textDim),
-                    modifier = Modifier.padding(start = 12.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }

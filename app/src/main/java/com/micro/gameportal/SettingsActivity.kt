@@ -5,19 +5,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,15 +63,11 @@ private fun SettingsContent(settings: GameSettings, onFinish: () -> Unit) {
             .fillMaxSize()
             .background(Color(palette.background))
             .statusBarsPadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
-        Text(
-            "Settings",
-            style = MaterialTheme.typography.titleLarge,
-            color = Color(palette.text),
-            modifier = Modifier.padding(vertical = 16.dp),
-        )
+        GameTopBar(title = "Settings", palette = palette, onBack = onFinish)
 
         // Game-specific options live inside each game screen; only global
         // options belong here.
@@ -85,16 +79,6 @@ private fun SettingsContent(settings: GameSettings, onFinish: () -> Unit) {
         OptionRow("Sound & vibration", if (feedback) "On" else "Off", palette) {
             feedback = !feedback
             settings.feedbackEnabled = feedback
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Button(onClick = onFinish) {
-                Text("Back")
-            }
         }
     }
 }

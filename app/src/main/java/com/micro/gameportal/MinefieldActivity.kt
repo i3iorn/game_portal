@@ -207,7 +207,7 @@ class MinefieldActivity : ComponentActivity() {
             elapsedBaseMs = elapsedMs()
             Autosave.clear(this, "mines")
             if (wasMine) {
-                Feedback.hapticStrong(this)
+                hapticStrong(this)
                 Feedback.play(this, Feedback.Sound.ERROR)
             } else {
                 Feedback.play(this, Feedback.Sound.SUCCESS)
@@ -217,14 +217,14 @@ class MinefieldActivity : ComponentActivity() {
             overlayTitle = if (holder.field.isWon) "Cleared!" else "Boom!"
             showOverlay = true
         } else {
-            Feedback.hapticLight(this)
+            hapticLight(this)
         }
     }
 
     private fun onToggleFlag(index: Int) {
         holder.toggleFlag(index)
         Feedback.play(this, Feedback.Sound.MOVE)
-        Feedback.hapticMedium(this)
+        hapticMedium(this)
     }
 
     private fun newField() {
@@ -236,14 +236,17 @@ class MinefieldActivity : ComponentActivity() {
     }
 }
 
-private fun Feedback.hapticStrong(activity: android.app.Activity) {
+private fun hapticStrong(activity: android.app.Activity) {
+    if (!Feedback.enabled(activity)) return
     activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
 }
 
-private fun Feedback.hapticMedium(activity: android.app.Activity) {
+private fun hapticMedium(activity: android.app.Activity) {
+    if (!Feedback.enabled(activity)) return
     activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
 }
 
-private fun Feedback.hapticLight(activity: android.app.Activity) {
+private fun hapticLight(activity: android.app.Activity) {
+    if (!Feedback.enabled(activity)) return
     activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
 }
