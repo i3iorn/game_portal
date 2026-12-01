@@ -12,7 +12,7 @@ plugins {
 // Pre-release builds use a suffix like "0.5.0-pre.3"; the numeric part
 // drives the versionCode and the pre-release counter is folded in so a
 // pre-release never outranks the final release.
-val appVersionName: String = (project.findProperty("appVersionName") as String?) ?: "0.5.7"
+val appVersionName: String = (project.findProperty("appVersionName") as String?) ?: "0.5.8"
 val preReleaseSuffix: String? = appVersionName.substringAfter("-pre.", "").takeIf { appVersionName.contains("-pre.") }
 val baseVersion: String = appVersionName.substringBefore("-pre.")
 val defaultVersionCode: Int = baseVersion.split(".").let { (major, minor, patch) ->

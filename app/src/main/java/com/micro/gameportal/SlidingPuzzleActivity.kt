@@ -61,8 +61,6 @@ class SlidingPuzzleActivity : ComponentActivity() {
 
     private companion object {
         const val TICK_MS = 500L
-        const val KEY_BEST_MOVES = "best_moves_v2"
-        const val KEY_BEST_MS = "best_ms_v2"
         const val STATE_SIZE = "size"
         const val STATE_BOARD = "board"
         const val STATE_MOVES = "moves"
@@ -197,8 +195,8 @@ class SlidingPuzzleActivity : ComponentActivity() {
             running = false
             handler.removeCallbacks(tick)
             Feedback.play(this, Feedback.Sound.SUCCESS)
-            scores.submit(KEY_BEST_MOVES, holder.game.moves.toLong(), lowerIsBetter = true)
-            scores.submit(KEY_BEST_MS, solvedElapsedMs, lowerIsBetter = true)
+            scores.submit(bestKey("moves"), holder.game.moves.toLong(), lowerIsBetter = true)
+            scores.submit(bestKey("ms"), solvedElapsedMs, lowerIsBetter = true)
             GameStats.recordEnd(this, "puzzle", won = true)
             Autosave.clear(this, "puzzle")
             showOverlay = true
@@ -233,11 +231,12 @@ class SlidingPuzzleActivity : ComponentActivity() {
         else -> elapsedBaseMs
     }
 
+    private fun bestKey(suffix: String): String = "best_" + suffix + "_" + holder.game.size
+
     private fun bestText(): String {
-        val moves = scores.best(KEY_BEST_MOVES)
-        if (moves == null) return ""
-        val ms = scores.best(KEY_BEST_MS) ?: 0L
-        return "  Best: ${moves.toInt()} moves in ${ms / 1000}s"
+        val moves = scores.best(bestKey("moves")) ?: return ""
+        val ms = scores.best(bestKey("ms")) ?: 0L
+        return " Best: ${moves.toInt()} moves in ${ms / 1000}s"
     }
 
     private fun statusText(): String = when {

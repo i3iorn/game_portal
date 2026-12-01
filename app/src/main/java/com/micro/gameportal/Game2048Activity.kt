@@ -93,8 +93,7 @@ class Game2048Activity : ComponentActivity() {
         const val STATE_BOARD = "board"
         const val STATE_SCORE = "score"
         const val STATE_STATUS = "status"
-        const val KEY_BEST_SCORE = "best_score_v2"
-    }
+            }
 
     private lateinit var holder: Game2048Holder
     private val scores by lazy { ScoreStore(this, "game2048") }
@@ -213,7 +212,7 @@ class Game2048Activity : ComponentActivity() {
         } else {
             window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
-        scores.submit(KEY_BEST_SCORE, holder.game.score.toLong(), lowerIsBetter = false)
+        scores.submit(bestKey(), holder.game.score.toLong(), lowerIsBetter = false)
         showEndOverlayIfNeeded()
     }
 
@@ -260,7 +259,13 @@ class Game2048Activity : ComponentActivity() {
     private fun undoLabel(limit: Int): String =
         if (limit == Game2048.UNDO_UNLIMITED) "unlimited" else "$limit"
 
-    private fun bestScore(): Long = scores.best(KEY_BEST_SCORE) ?: 0L
+    /** Best score is per board size and undo limit: they change difficulty. */
+    private fun bestKey(): String {
+        val undo = if (holder.undoLimit == Game2048.UNDO_UNLIMITED) "u" else holder.undoLimit.toString()
+        return "best_score_v2_" + holder.game.size + "_" + undo
+    }
+
+    private fun bestScore(): Long = scores.best(bestKey()) ?: 0L
 }
 
 @Composable
