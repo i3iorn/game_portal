@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,7 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Shared Compose components for migrated game screens.
 
@@ -46,6 +50,7 @@ fun GameButton(
     modifier: Modifier = Modifier,
     size: GameButtonSize = GameButtonSize.MEDIUM,
     quiet: Boolean = false,
+    colors: ButtonColors? = null,
 ) {
     Button(
         onClick = onClick,
@@ -53,7 +58,8 @@ fun GameButton(
             .widthIn(min = size.minWidthDp.dp)
             .height(size.heightDp.dp),
         shape = RoundedCornerShape(10.dp),
-        colors = if (quiet) quietGameButtonColors(palette) else gameButtonColors(palette),
+        colors = colors
+            ?: if (quiet) quietGameButtonColors(palette) else gameButtonColors(palette),
         contentPadding = PaddingValues(horizontal = 20.dp),
     ) {
         Text(
@@ -69,8 +75,20 @@ fun gameButtonColors(palette: Palette) = ButtonDefaults.buttonColors(
     contentColor = Color(palette.text),
 )
 
+/** Quiet buttons sitting on the page background: [Palette.surface] separates. */
 @Composable
 fun quietGameButtonColors(palette: Palette) = ButtonDefaults.buttonColors(
+    containerColor = Color(palette.surface),
+    contentColor = Color(palette.text),
+)
+
+/** Empty board cells: surface lifted toward white so cells read against the card. */
+fun Palette.boardEmptyColor(): Color =
+    lerp(Color(surface), Color.White, 0.12f)
+
+/** Quiet buttons sitting on a [Palette.surface] card (dialogs): dimmer inset. */
+@Composable
+fun insetGameButtonColors(palette: Palette) = ButtonDefaults.buttonColors(
     containerColor = Color(palette.surfaceDim),
     contentColor = Color(palette.textDim),
 )
@@ -109,7 +127,13 @@ fun ConfirmDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             ) {
-                GameButton(cancelLabel, palette, onCancel, size = GameButtonSize.COMPACT, quiet = true)
+                GameButton(
+                    cancelLabel,
+                    palette,
+                    onCancel,
+                    size = GameButtonSize.COMPACT,
+                    colors = insetGameButtonColors(palette),
+                )
                 GameButton(confirmLabel, palette, { onConfirm(); onCancel() })
             }
         }
@@ -130,20 +154,24 @@ fun GameTopBar(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .background(Color(palette.surfaceDim), RoundedCornerShape(10.dp))
+                .background(Color(palette.surface), RoundedCornerShape(10.dp))
                 .clickable { onBack() },
             contentAlignment = Alignment.Center,
-        ) { Text("←", color = Color(palette.text)) }
+        ) {
+            Text("←", color = Color(palette.text), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        }
         Text(title, color = Color(palette.text), modifier = Modifier.padding(start = 12.dp))
         Spacer(modifier = Modifier.weight(1f))
         if (onHelp != null) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .background(Color(palette.surfaceDim), RoundedCornerShape(10.dp))
+                    .background(Color(palette.surface), RoundedCornerShape(10.dp))
                     .clickable { onHelp() },
                 contentAlignment = Alignment.Center,
-            ) { Text("?", color = Color(palette.text)) }
+            ) {
+                Text("?", color = Color(palette.text), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

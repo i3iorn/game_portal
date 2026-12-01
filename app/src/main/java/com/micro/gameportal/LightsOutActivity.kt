@@ -199,7 +199,12 @@ private fun LightsOutScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.aspectRatio(1f)) {
+            Column(
+                modifier = Modifier
+                    .aspectRatio(1f)
+                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .padding(6.dp)
+            ) {
                 repeat(holder.game.size) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(holder.game.size) { col ->
@@ -208,10 +213,9 @@ private fun LightsOutScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .padding(2.dp)
                                     .background(
-                                        Color(
-                                            if (holder.game.lights[index]) palette.accent else palette.surfaceDim,
-                                        ),
+                                        if (holder.game.lights[index]) Color(palette.accent) else palette.boardEmptyColor(),
                                         RoundedCornerShape(10.dp),
                                     )
                                     .clickable { onCellTap(index) },

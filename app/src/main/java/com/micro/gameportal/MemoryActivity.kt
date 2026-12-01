@@ -234,7 +234,12 @@ private fun MemoryScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.aspectRatio(1f)) {
+            Column(
+                modifier = Modifier
+                    .aspectRatio(1f)
+                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .padding(6.dp)
+            ) {
                 repeat(4) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(4) { col ->
@@ -245,8 +250,9 @@ private fun MemoryScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .padding(2.dp)
                                     .background(
-                                        Color(if (open) palette.primary else palette.surfaceDim),
+                                        if (open) Color(palette.primary) else palette.boardEmptyColor(),
                                         RoundedCornerShape(10.dp),
                                     )
                                     .clickable { onCellTap(index) },

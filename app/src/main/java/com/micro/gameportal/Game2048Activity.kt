@@ -328,6 +328,8 @@ private fun Game2048Screen(
             Column(
                 modifier = Modifier
                     .aspectRatio(1f)
+                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .padding(6.dp)
                     .pointerInput(Unit) {
                         var startX = 0f
                         var startY = 0f
@@ -361,8 +363,9 @@ private fun Game2048Screen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .padding(2.dp)
                                     .background(
-                                        if (v == 0) Color(palette.surfaceDim) else tile2048Color(v),
+                                        if (v == 0) palette.boardEmptyColor() else tile2048Color(v),
                                         RoundedCornerShape(10.dp),
                                     ),
                                 contentAlignment = Alignment.Center,

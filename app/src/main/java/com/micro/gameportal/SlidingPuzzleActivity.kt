@@ -301,7 +301,12 @@ private fun SlidingPuzzleScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.aspectRatio(1f)) {
+            Column(
+                modifier = Modifier
+                    .aspectRatio(1f)
+                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .padding(6.dp)
+            ) {
                 repeat(size) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(size) { col ->
@@ -312,8 +317,9 @@ private fun SlidingPuzzleScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
+                                    .padding(2.dp)
                                     .background(
-                                        Color(if (isTile) palette.primary else palette.surfaceDim),
+                                        if (isTile) Color(palette.primary) else palette.boardEmptyColor(),
                                         RoundedCornerShape(10.dp),
                                     )
                                     .clickable {

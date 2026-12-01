@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -299,7 +300,13 @@ private fun ReversiScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .padding(6.dp)
+            ) {
                 repeat(8) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(8) { col ->
@@ -310,7 +317,8 @@ private fun ReversiScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .background(Color(palette.surfaceDim), RoundedCornerShape(10.dp))
+                                    .padding(2.dp)
+                                    .background(palette.boardEmptyColor(), RoundedCornerShape(6.dp))
                                     .then(
                                         if (isLegal && !game.isOver) {
                                             Modifier.clickable { tap(index) }
@@ -323,15 +331,21 @@ private fun ReversiScreen(
                                         modifier = Modifier
                                             .fillMaxSize(0.76f) // ~12% inset on each side
                                             .background(
-                                                if (value == ReversiGame.DARK) Color(palette.primary)
-                                                else Color(palette.accent),
+                                                if (value == ReversiGame.DARK) {
+                                                    lerp(Color(palette.background), Color.Black, 0.55f)
+                                                } else {
+                                                    Color(palette.accent)
+                                                },
                                                 RoundedCornerShape(50),
                                             ),
                                     )
-                                    isLegal -> Text(
-                                        "\u00b7",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = Color(palette.textDim),
+                                    isLegal -> Box(
+                                        modifier = Modifier
+                                            .fillMaxSize(0.34f)
+                                            .background(
+                                                Color(palette.text).copy(alpha = 0.8f),
+                                                RoundedCornerShape(50),
+                                            ),
                                     )
                                 }
                             }

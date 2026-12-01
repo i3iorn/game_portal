@@ -85,7 +85,7 @@ fun MinesweeperScreen(
             when {
                 field.hitMine -> "Boom! ${field.flagsUsed} flags  ${elapsedMs() / 1000}s"
                 field.isWon -> "Cleared in ${elapsedMs() / 1000}s!${bestText()}"
-                else -> "Mines: ${field.mineCount - field.flagsUsed} left  ${elapsedMs() / 1000}s${bestText()}"
+                else -> "Mines: ${field.mineCount - field.flagsUsed} left ·  ${elapsedMs() / 1000}s${bestText()}"
             },
             palette,
             modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -105,7 +105,12 @@ fun MinesweeperScreen(
                 .padding(8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.aspectRatio(field.cols.toFloat() / field.rows)) {
+            Column(
+                modifier = Modifier
+                    .aspectRatio(field.cols.toFloat() / field.rows)
+                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .padding(4.dp)
+            ) {
                 repeat(field.rows) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(field.cols) { col ->

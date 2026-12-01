@@ -7,6 +7,7 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -268,7 +269,13 @@ private fun TicTacToeScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            AndroidView(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .padding(8.dp)
+            ) {
+                AndroidView(
                 factory = { context ->
                     val view = TicTacToeBoardView(context)
                     view.onCellTapped = { index ->
@@ -284,7 +291,8 @@ private fun TicTacToeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f),
-            )
+                )
+            }
         }
 
         Column(

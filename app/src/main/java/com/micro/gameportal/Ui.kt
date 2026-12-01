@@ -110,10 +110,10 @@ object Ui {
         bar.addView(
             TextView(activity).apply {
                 text = "←"
-                textSize = 20f
+                textSize = 26f
                 setTextColor(palette.text)
                 gravity = Gravity.CENTER
-                background = rounded(activity, palette.surfaceDim, ripple = true)
+                background = rounded(activity, palette.surface, ripple = true)
                 layoutParams = LinearLayout.LayoutParams(dp(activity, 48f), dp(activity, 48f))
                 setOnClickListener { onBack() }
             },
@@ -134,10 +134,10 @@ object Ui {
             bar.addView(
                 TextView(activity).apply {
                     text = "?"
-                    textSize = 18f
+                    textSize = 20f
                     setTextColor(palette.text)
                     gravity = Gravity.CENTER
-                    background = rounded(activity, palette.surfaceDim, ripple = true)
+                    background = rounded(activity, palette.surface, ripple = true)
                     layoutParams = LinearLayout.LayoutParams(dp(activity, 48f), dp(activity, 48f)).apply {
                         marginStart = dp(activity, 8f)
                     }
@@ -321,8 +321,8 @@ data class Palette(
             Palette(
                 "Dark Brown",
                 background = 0xFF2E2118.toInt(),
-                surface = 0xFF3A2F22.toInt(),
-                surfaceDim = 0xFF32281C.toInt(),
+                surface = 0xFF4E4438.toInt(),
+                surfaceDim = 0xFF3E352A.toInt(),
                 primary = 0xFF8A7A5E.toInt(),
                 text = 0xFFEDE4D3.toInt(),
                 textDim = 0xFFB9AB93.toInt(),
@@ -331,8 +331,8 @@ data class Palette(
             Palette(
                 "Slate",
                 background = 0xFF1C2024.toInt(),
-                surface = 0xFF262C33.toInt(),
-                surfaceDim = 0xFF21262C.toInt(),
+                surface = 0xFF3C4147.toInt(),
+                surfaceDim = 0xFF2E3339.toInt(),
                 primary = 0xFF6B7A8C.toInt(),
                 text = 0xFFE3E8EE.toInt(),
                 textDim = 0xFF9AA7B5.toInt(),
@@ -341,8 +341,8 @@ data class Palette(
             Palette(
                 "Ocean",
                 background = 0xFF122430.toInt(),
-                surface = 0xFF1B3140.toInt(),
-                surfaceDim = 0xFF172A36.toInt(),
+                surface = 0xFF324653.toInt(),
+                surfaceDim = 0xFF253742.toInt(),
                 primary = 0xFF4E8EA8.toInt(),
                 text = 0xFFE0EEF4.toInt(),
                 textDim = 0xFF9BB9C6.toInt(),
@@ -351,8 +351,8 @@ data class Palette(
             Palette(
                 "Forest",
                 background = 0xFF17211A.toInt(),
-                surface = 0xFF22301F.toInt(),
-                surfaceDim = 0xFF1D291B.toInt(),
+                surface = 0xFF384535.toInt(),
+                surfaceDim = 0xFF2B3629.toInt(),
                 primary = 0xFF6E8B5E.toInt(),
                 text = 0xFFE6EEDF.toInt(),
                 textDim = 0xFFA3B79A.toInt(),
@@ -361,8 +361,8 @@ data class Palette(
             Palette(
                 "Plum",
                 background = 0xFF231826.toInt(),
-                surface = 0xFF31223A.toInt(),
-                surfaceDim = 0xFF2A1E32.toInt(),
+                surface = 0xFF46384E.toInt(),
+                surfaceDim = 0xFF372C3E.toInt(),
                 primary = 0xFF8E6B9E.toInt(),
                 text = 0xFFF0E6F2.toInt(),
                 textDim = 0xFFB5A4C0.toInt(),

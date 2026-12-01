@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -260,7 +261,13 @@ private fun ConnectFourScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            AndroidView(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .padding(8.dp)
+            ) {
+                AndroidView(
                 factory = { context ->
                     ConnectFourBoardView(context).apply {
                         onColumnTapped = { col -> dropIn(col) }
@@ -270,7 +277,8 @@ private fun ConnectFourScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(7f / 6f),
-            )
+                )
+            }
         }
 
         Column(

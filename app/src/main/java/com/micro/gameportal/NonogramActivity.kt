@@ -328,27 +328,33 @@ private fun NonogramBoard(
     val rowClues = remember(game, version) { game.rowClues() }
     val colClues = remember(game, version) { game.colClues() }
 
-    Column(modifier = Modifier.aspectRatio(1f)) {
+    Column(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .background(Color(palette.surface), RoundedCornerShape(14.dp))
+            .padding(6.dp),
+    ) {
         // Column clues: leading spacer matches the row-clue gutter width.
         Row(
-            modifier = Modifier.fillMaxWidth().height(36.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Spacer(modifier = Modifier.width(28.dp))
+            Spacer(modifier = Modifier.width(40.dp))
             repeat(size) { col ->
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight().padding(1.dp),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
-                    Text(
-                        colClues[col].joinToString(" "),
-                        color = Color(palette.textDim),
-                        fontSize = 9.sp,
-                        lineHeight = 10.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        colClues[col].forEach { n ->
+                            Text(
+                                if (n == 0) "" else "$n",
+                                color = Color(palette.textDim),
+                                fontSize = 12.sp,
+                                lineHeight = 14.sp,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -357,7 +363,7 @@ private fun NonogramBoard(
         Row(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
-                    .width(28.dp)
+                    .width(40.dp)
                     .fillMaxHeight(),
             ) {
                 repeat(size) { row ->
@@ -366,9 +372,9 @@ private fun NonogramBoard(
                         contentAlignment = Alignment.CenterEnd,
                     ) {
                         Text(
-                            rowClues[row].joinToString(" "),
+                            rowClues[row].joinToString("  "),
                             color = Color(palette.textDim),
-                            fontSize = 9.sp,
+                            fontSize = 12.sp,
                             lineHeight = 10.sp,
                             textAlign = TextAlign.End,
                             maxLines = 2,
@@ -394,8 +400,8 @@ private fun NonogramBoard(
                                     .fillMaxHeight()
                                     .padding(1.dp)
                                     .background(
-                                        if (filled) Color(palette.primary) else Color(palette.surfaceDim),
-                                        RoundedCornerShape(6.dp),
+                                        if (filled) Color(palette.primary) else palette.boardEmptyColor(),
+                                        RoundedCornerShape(4.dp),
                                     )
                                     .combinedClickable(
                                         onClick = { onCellTap(index) },
