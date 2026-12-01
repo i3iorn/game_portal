@@ -158,7 +158,7 @@ private fun GameCard(
                 title.uppercase(),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color(palette.primary),
+                color = Color(palette.text),
             )
             stats?.let {
                 Text(
