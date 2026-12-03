@@ -22,6 +22,10 @@ class LightsOut(
     var isSolved = true
         private set
 
+    /** Cells toggled by the most recent [tap], for the pulse/glow animation. */
+    var lastToggled: Set<Int> = emptySet()
+        private set
+
     private var random = Random(seed)
 
     init {
@@ -30,6 +34,7 @@ class LightsOut(
 
     fun newGame(seed: Long = System.nanoTime()) {
         random = Random(seed)
+        lastToggled = emptySet()
         generate()
     }
 
@@ -38,18 +43,21 @@ class LightsOut(
         lights = savedLights.copyOf()
         moves = savedMoves
         isSolved = lights.none { it }
+        lastToggled = emptySet()
     }
 
     /** Toggles the light at [index] and its orthogonal neighbours. */
     fun tap(index: Int): Boolean {
         if (index !in lights.indices) return false
+        val toggled = mutableSetOf(index)
         toggle(index)
         val row = index / size
         val col = index % size
-        if (row > 0) toggle(index - size)
-        if (row < size - 1) toggle(index + size)
-        if (col > 0) toggle(index - 1)
-        if (col < size - 1) toggle(index + 1)
+        if (row > 0) { toggle(index - size); toggled.add(index - size) }
+        if (row < size - 1) { toggle(index + size); toggled.add(index + size) }
+        if (col > 0) { toggle(index - 1); toggled.add(index - 1) }
+        if (col < size - 1) { toggle(index + 1); toggled.add(index + 1) }
+        lastToggled = toggled
         moves++
         isSolved = lights.none { it }
         return true

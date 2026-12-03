@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -71,6 +72,7 @@ class ConnectFourActivity : ComponentActivity() {
         val palette = Palette.current(this)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     ConnectFourScreen(
                         holder = holder,
@@ -94,6 +96,7 @@ class ConnectFourActivity : ComponentActivity() {
                                 showOverlay = false
                             },
                             onClose = { showOverlay = false },
+                            won = holder.game.winner != ConnectFourGame.EMPTY,
                         )
                     }
                 }
@@ -147,6 +150,7 @@ class ConnectFourActivity : ComponentActivity() {
     private fun onColumnTapped(col: Int) {
         settings.markHintSeen("connect4")
         if (!holder.drop(col)) return
+        Feedback.play(this, Feedback.Sound.DROP)
         Feedback.haptic(window.decorView, Feedback.HapticStrength.LIGHT)
         if (holder.game.winner != ConnectFourGame.EMPTY) {
             Feedback.play(this, Feedback.Sound.SUCCESS)
@@ -195,6 +199,7 @@ class ConnectFourActivity : ComponentActivity() {
             if (!aiEnabled || holder.game.isOver || holder.game.current != ConnectFourGame.YELLOW) return@Runnable
             val col = ConnectFourAi(holder.game).bestMove()
             if (col >= 0 && holder.drop(col)) {
+                Feedback.play(this, Feedback.Sound.DROP)
                 if (holder.game.isOver) {
                     Feedback.haptic(window.decorView)
                     GameStats.recordEnd(this, "connect4", won = false)
@@ -245,7 +250,18 @@ private fun ConnectFourScreen(
     ) {
         GameTopBar(title = "Connect Four", palette = palette, onBack = onBack, onHelp = onHelp)
 
-        StatusLine(status, palette, modifier = Modifier.align(Alignment.CenterHorizontally))
+        StatusLine(
+            status,
+            palette,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+            swatchColor = when {
+                game.winner == ConnectFourGame.RED || game.current == ConnectFourGame.RED ->
+                    Color(0xFFE53935)
+                game.winner == ConnectFourGame.YELLOW || game.current == ConnectFourGame.YELLOW ->
+                    Color(0xFFFFD54F)
+                else -> null
+            },
+        )
         if (hintVisible) {
             HintLine(
                 "Tap a column to drop your disc",
@@ -263,9 +279,10 @@ private fun ConnectFourScreen(
         ) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = GameThemeSpec.boardMaxWidth)
                     .fillMaxWidth()
-                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
-                    .padding(8.dp)
+                    .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
+                    .padding(GameThemeSpec.spaceSm)
             ) {
                 AndroidView(
                 factory = { context ->
@@ -273,7 +290,10 @@ private fun ConnectFourScreen(
                         onColumnTapped = { col -> dropIn(col) }
                     }
                 },
-                update = { it.game = game },
+                update = {
+                    it.game = game
+                    it.lastDrop = game.lastDrop
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(7f / 6f),

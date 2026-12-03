@@ -22,7 +22,7 @@ object Feedback {
     private const val AMPLITUDE = 0.35 // headroom so stacked notes never clip
 
     /** Named game sounds, each a short melodic phrase. */
-    enum class Sound { MOVE, MATCH, MISMATCH, SUCCESS, ERROR, UNDO }
+    enum class Sound { MOVE, MATCH, MISMATCH, SUCCESS, ERROR, UNDO, DROP, FLIP, TICK, TOGGLE, PLACE }
 
     private val phrases: Map<Sound, List<Note>> = mapOf(
         Sound.MOVE to listOf(Note(520.0, 90)),
@@ -31,6 +31,12 @@ object Feedback {
         Sound.SUCCESS to listOf(Note(523.25, 110), Note(659.25, 110), Note(783.99, 190)),
         Sound.ERROR to listOf(Note(130.0, 260)),
         Sound.UNDO to listOf(Note(440.0, 90), Note(392.0, 110)),
+        // Short, subtle interaction ticks (30-60ms).
+        Sound.DROP to listOf(Note(196.0, 55, 0.8)),
+        Sound.FLIP to listOf(Note(740.0, 35, 0.65)),
+        Sound.TICK to listOf(Note(880.0, 30, 0.5)),
+        Sound.TOGGLE to listOf(Note(440.0, 45, 0.7), Note(660.0, 35, 0.55)),
+        Sound.PLACE to listOf(Note(587.33, 50, 0.8)),
     )
 
     /** One sine note with an exponential release envelope. */

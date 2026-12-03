@@ -1,11 +1,13 @@
 package com.micro.gameportal
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 
 /**
  * Canvas-drawn Connect Four board (7x6). Tap a column to drop a piece.
@@ -26,6 +28,33 @@ class ConnectFourBoardView(context: Context, attrs: AttributeSet? = null) : View
             field = value
             invalidate()
         }
+
+    /** Cell index of the disc that should fall; set after each drop. */
+    var lastDrop: Int = -1
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value >= 0) startFall(value) else invalidate()
+        }
+
+    private var fallingIndex = -1
+    private var fallProgress = 1f
+    private var fallAnimator: ValueAnimator? = null
+
+    private fun startFall(index: Int) {
+        fallAnimator?.cancel()
+        fallingIndex = index
+        fallProgress = 0f
+        fallAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = GameThemeSpec.DURATION_DISC_FALL.toLong()
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener {
+                fallProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
 
     private val holePaint = Paint().apply { color = HOLE; isAntiAlias = true }
     private val redPaint = Paint().apply { color = RED; isAntiAlias = true }
@@ -52,12 +81,26 @@ class ConnectFourBoardView(context: Context, attrs: AttributeSet? = null) : View
             val cx = col * cell + cell / 2
             val cy = row * cell + cell / 2
             canvas.drawCircle(cx, cy, cell * 0.44f, holePaint)
-            when (player) {
-                ConnectFourGame.RED -> canvas.drawCircle(cx, cy, pieceRadius, redPaint)
-                ConnectFourGame.YELLOW -> canvas.drawCircle(cx, cy, pieceRadius, yellowPaint)
+            val falling = index == fallingIndex && fallProgress < 1f
+            val drawY = if (falling) {
+                val startY = -pieceRadius
+                startY + (cy - startY) * fallProgress
+            } else {
+                cy
             }
-            if (index in game.winningCells) canvas.drawCircle(cx, cy, pieceRadius, winPaint)
+            when (player) {
+                ConnectFourGame.RED -> canvas.drawCircle(cx, drawY, pieceRadius, redPaint)
+                ConnectFourGame.YELLOW -> canvas.drawCircle(cx, drawY, pieceRadius, yellowPaint)
+            }
+            if (!falling && index in game.winningCells) {
+                canvas.drawCircle(cx, cy, pieceRadius, winPaint)
+            }
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        fallAnimator?.cancel()
+        super.onDetachedFromWindow()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

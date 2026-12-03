@@ -29,6 +29,10 @@ class ConnectFourGame(
     var winningCells: List<Int> = emptyList()
         private set
 
+    /** Cell index of the most recently dropped disc, or -1. */
+    var lastDrop: Int = -1
+        private set
+
     private var random = Random(seed)
     val isFull: Boolean get() = cells.all { it != EMPTY }
     val isOver: Boolean get() = winner != EMPTY || isFull
@@ -43,6 +47,7 @@ class ConnectFourGame(
         current = RED
         winner = EMPTY
         winningCells = emptyList()
+        lastDrop = -1
     }
 
     fun restore(savedCells: IntArray, savedCurrent: Int) {
@@ -51,6 +56,7 @@ class ConnectFourGame(
         current = savedCurrent
         winner = EMPTY
         winningCells = emptyList()
+        lastDrop = -1
         reevaluate()
     }
 
@@ -64,6 +70,7 @@ class ConnectFourGame(
         }
         if (target == -1) return false
         cells[target] = current
+        lastDrop = target
         evaluateFrom(target)
         if (winner == EMPTY) current = if (current == RED) YELLOW else RED
         return true

@@ -92,6 +92,7 @@ class MinefieldActivity : ComponentActivity() {
         val palette = Palette.current(this)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     MinesweeperScreen(
                         holder = holder,
@@ -130,6 +131,7 @@ class MinefieldActivity : ComponentActivity() {
                                 newField()
                                 showOverlay = false
                             },
+                            won = holder.field.isWon,
                         )
                     }
                 }
@@ -197,7 +199,9 @@ class MinefieldActivity : ComponentActivity() {
             return
         }
         val wasMine = holder.tap(index)
-        hintConsumed = true
+        if (!wasMine && holder.field.lastRevealed.isNotEmpty()) {
+            Feedback.play(this, Feedback.Sound.TICK)
+        }
         if (holder.field.planted && !running && !holder.field.isOver) {
             startedAtMs = System.currentTimeMillis()
             running = true
@@ -223,7 +227,9 @@ class MinefieldActivity : ComponentActivity() {
 
     private fun onToggleFlag(index: Int) {
         holder.toggleFlag(index)
-        Feedback.play(this, Feedback.Sound.MOVE)
+        hintConsumed = true
+        settings.markHintSeen("mines")
+        Feedback.play(this, Feedback.Sound.TICK)
         hapticMedium(this)
     }
 

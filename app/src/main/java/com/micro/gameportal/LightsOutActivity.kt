@@ -4,9 +4,12 @@ import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,13 +31,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
 /**
@@ -72,6 +79,7 @@ class LightsOutActivity : ComponentActivity() {
         val palette = Palette.current(this)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     LightsOutScreen(
                         holder = holder,
@@ -91,6 +99,7 @@ class LightsOutActivity : ComponentActivity() {
                             palette = palette,
                             onNewGame = ::onNewGame,
                             onClose = { showOverlay = false },
+                            won = true,
                         )
                     }
                 }
@@ -115,6 +124,7 @@ class LightsOutActivity : ComponentActivity() {
 
     private fun onCellTap(index: Int) {
         holder.tap(index)
+        Feedback.play(this, Feedback.Sound.TOGGLE)
         settings.markHintSeen("lights")
         window.decorView.performHapticFeedback(
             if (holder.game.isSolved) HapticFeedbackConstants.VIRTUAL_KEY
@@ -177,17 +187,11 @@ private fun LightsOutScreen(
     ) {
         GameTopBar(title = "Lights Out", palette = palette, onBack = onBack, onHelp = onHelp)
 
-        Text(
-            status,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(palette.textDim),
-            modifier = Modifier.padding(16.dp).align(Alignment.CenterHorizontally),
-        )
+        StatusLine(status, palette, modifier = Modifier.align(Alignment.CenterHorizontally))
         if (hintVisible) {
-            Text(
+            HintLine(
                 "Tap a light to toggle it and its neighbours",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(palette.textDim),
+                palette,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
         }
@@ -201,25 +205,31 @@ private fun LightsOutScreen(
         ) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = GameThemeSpec.boardMaxWidth)
                     .aspectRatio(1f)
-                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
                     .padding(6.dp)
             ) {
                 repeat(holder.game.size) { row ->
                     Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         repeat(holder.game.size) { col ->
                             val index = row * holder.game.size + col
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .padding(2.dp)
-                                    .background(
-                                        if (holder.game.lights[index]) Color(palette.accent) else palette.boardEmptyColor(),
-                                        RoundedCornerShape(10.dp),
-                                    )
-                                    .clickable { onCellTap(index) },
-                            )
+                            key(index) {
+                                LightCell(
+                                    lit = holder.game.lights[index],
+                                    toggled = index in holder.game.lastToggled,
+                                    version = holder.version,
+                                    palette = palette,
+                                    onClick = {
+                                        hintVisible = false
+                                        onCellTap(index)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .padding(2.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -261,6 +271,46 @@ private fun LightsOutScreen(
                     palette = palette,
                 )
             }
+        }
+    }
+}
+
+/** A light cell that pulses and glows briefly when it is toggled. */
+@Composable
+private fun LightCell(
+    lit: Boolean,
+    toggled: Boolean,
+    version: Int,
+    palette: Palette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scale = androidx.compose.runtime.remember { Animatable(1f) }
+    val glow = androidx.compose.runtime.remember { Animatable(0f) }
+    LaunchedEffect(version) {
+        if (toggled) {
+            scale.snapTo(1f)
+            glow.snapTo(0.35f)
+            scale.animateTo(1.12f, tween(50))
+            scale.animateTo(1f, tween(Motion.durationMillis(90)))
+            glow.animateTo(0f, tween(Motion.durationMillis(160)))
+        }
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .background(
+                if (lit) Color(palette.accent) else palette.boardEmptyColor(),
+                RoundedCornerShape(GameThemeSpec.radiusButton),
+            )
+            .clickable { onClick() },
+    ) {
+        if (glow.value > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(palette.accent).copy(alpha = glow.value * 0.2f)),
+            )
         }
     }
 }

@@ -15,4 +15,10 @@
         <item name="android:statusBarColor">#1E1710</item>
         <item name="android:navigationBarColor">#1E1710</item>
     </style>
+
+    <!-- Shared dialog entrance/exit: scrim fades, card springs from 0.85. -->
+    <style name="GameDialogAnimation">
+        <item name="android:windowEnterAnimation">@anim/dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_out</item>
+    </style>
 </resources>

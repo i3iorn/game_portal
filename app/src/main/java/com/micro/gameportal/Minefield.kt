@@ -33,6 +33,10 @@ class Minefield(
     val isWon: Boolean get() = planted && states.indices.all { mines[it] || states[it] == REVEALED }
     val flagsUsed: Int get() = states.count { it == FLAGGED }
 
+    /** Cells revealed by the most recent tap, mapped to flood-fill distance. */
+    var lastRevealed: Map<Int, Int> = emptyMap()
+        private set
+
     private var random = Random(seed)
 
     /** Taps a cell: reveals it (flooding when safe). Returns true when it was a mine. */
@@ -40,6 +44,7 @@ class Minefield(
         if (isOver || index !in 0 until cells || states[index] == FLAGGED || states[index] == REVEALED) {
             return false
         }
+        lastRevealed = emptyMap()
         if (!planted) plant(index)
         if (mines[index]) {
             states[index] = BLAST
@@ -53,8 +58,8 @@ class Minefield(
     fun toggleFlag(index: Int): Boolean {
         if (isOver || index !in 0 until cells) return false
         when (states[index]) {
-            HIDDEN -> { states[index] = FLAGGED; return true }
-            FLAGGED -> { states[index] = HIDDEN; return true }
+            HIDDEN -> { states[index] = FLAGGED; lastRevealed = emptyMap(); return true }
+            FLAGGED -> { states[index] = HIDDEN; lastRevealed = emptyMap(); return true }
             else -> return false
         }
     }
@@ -66,6 +71,7 @@ class Minefield(
         states = savedStates.copyOf()
         planted = savedPlanted
         hitMine = savedHitMine
+        lastRevealed = emptyMap()
     }
 
     /** Number of mines adjacent to [index] (0 for mine cells; plant first). */
@@ -97,14 +103,20 @@ class Minefield(
     }
 
     private fun revealFrom(start: Int) {
-        val stack = ArrayDeque(listOf(start))
-        while (stack.isNotEmpty()) {
-            val index = stack.removeLast()
+        val distances = mutableMapOf<Int, Int>()
+        val queue = ArrayDeque<Pair<Int, Int>>()
+        queue.addLast(start to 0)
+        while (queue.isNotEmpty()) {
+            val (index, distance) = queue.removeFirst()
             if (states[index] == REVEALED || mines[index]) continue
             states[index] = REVEALED
+            distances[index] = distance
             if (adjacentMines(index) == 0) {
-                neighbors(index).forEach { if (states[it] == HIDDEN) stack.addLast(it) }
+                neighbors(index).forEach {
+                    if (states[it] == HIDDEN) queue.addLast(it to distance + 1)
+                }
             }
         }
+        lastRevealed = distances
     }
 }

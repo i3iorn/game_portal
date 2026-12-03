@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -88,6 +89,7 @@ class TicTacToeActivity : ComponentActivity() {
         val palette = Palette.current(this)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     TicTacToeScreen(
                         holder = holder,
@@ -111,6 +113,7 @@ class TicTacToeActivity : ComponentActivity() {
                             palette = palette,
                             onNewGame = ::onNewGame,
                             onClose = { showOverlay = false },
+                            won = holder.game.winner != TicTacToeGame.EMPTY,
                         )
                     }
                 }
@@ -271,9 +274,10 @@ private fun TicTacToeScreen(
         ) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = GameThemeSpec.boardMaxWidth)
                     .fillMaxWidth()
-                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
-                    .padding(8.dp)
+                    .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
+                    .padding(GameThemeSpec.spaceSm)
             ) {
                 AndroidView(
                 factory = { context ->

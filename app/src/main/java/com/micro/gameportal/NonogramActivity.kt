@@ -4,6 +4,8 @@ import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -20,12 +22,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,6 +96,7 @@ class NonogramActivity : ComponentActivity() {
         val palette = Palette.current(this)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     NonogramScreen(
                         holder = holder,
@@ -126,6 +133,7 @@ class NonogramActivity : ComponentActivity() {
                                 showOverlay = false
                             },
                             onClose = { showOverlay = false },
+                            won = true,
                         )
                     }
                 }
@@ -327,11 +335,22 @@ private fun NonogramBoard(
     val size = game.size
     val rowClues = remember(game, version) { game.rowClues() }
     val colClues = remember(game, version) { game.colClues() }
+    val completedRows = remember(game, version) {
+        (0 until size).filter { row ->
+            runsOf((0 until size).map { game.filled[row * size + it] }) == rowClues[row]
+        }.toSet()
+    }
+    val completedCols = remember(game, version) {
+        (0 until size).filter { col ->
+            runsOf((0 until size).map { game.filled[it * size + col] }) == colClues[col]
+        }.toSet()
+    }
 
     Column(
         modifier = Modifier
+            .widthIn(max = GameThemeSpec.boardMaxWidth)
             .aspectRatio(1f)
-            .background(Color(palette.surface), RoundedCornerShape(14.dp))
+            .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
             .padding(6.dp),
     ) {
         // Column clues: leading spacer matches the row-clue gutter width.
@@ -349,7 +368,9 @@ private fun NonogramBoard(
                         colClues[col].forEach { n ->
                             Text(
                                 if (n == 0) "" else "$n",
-                                color = Color(palette.textDim),
+                                color = Color(palette.textDim).let {
+                                    if (col in completedCols) it.copy(alpha = 0.35f) else it
+                                },
                                 fontSize = 12.sp,
                                 lineHeight = 14.sp,
                             )
@@ -373,7 +394,9 @@ private fun NonogramBoard(
                     ) {
                         Text(
                             rowClues[row].joinToString("  "),
-                            color = Color(palette.textDim),
+                            color = Color(palette.textDim).let {
+                                if (row in completedRows) it.copy(alpha = 0.35f) else it
+                            },
                             fontSize = 12.sp,
                             lineHeight = 10.sp,
                             textAlign = TextAlign.End,
@@ -394,29 +417,90 @@ private fun NonogramBoard(
                             val index = row * size + col
                             val filled = game.filled[index]
                             val marked = game.marked[index]
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .padding(1.dp)
-                                    .background(
-                                        if (filled) Color(palette.primary) else palette.boardEmptyColor(),
-                                        RoundedCornerShape(4.dp),
-                                    )
-                                    .combinedClickable(
-                                        onClick = { onCellTap(index) },
-                                        onLongClick = { onCellMark(index) },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (marked) {
-                                    Text("\u2715", color = Color(palette.textDim), fontSize = 12.sp)
-                                }
+                            key(index) {
+                                NonogramCell(
+                                    filled = filled,
+                                    marked = marked,
+                                    palette = palette,
+                                    onClick = { onCellTap(index) },
+                                    onLongClick = { onCellMark(index) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .padding(1.dp),
+                                )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** Runs of filled cells in a line, using the same [0] convention as the clues. */
+private fun runsOf(line: List<Boolean>): List<Int> {
+    val runs = mutableListOf<Int>()
+    var run = 0
+    for (cell in line) {
+        if (cell) {
+            run++
+        } else if (run > 0) {
+            runs.add(run)
+            run = 0
+        }
+    }
+    if (run > 0) runs.add(run)
+    return if (runs.isEmpty()) listOf(0) else runs
+}
+
+/** A fill/X cell with a small pop for fills and a stamped X mark. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NonogramCell(
+    filled: Boolean,
+    marked: Boolean,
+    palette: Palette,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scale = remember { Animatable(1f) }
+    val stampAngle = remember { Animatable(0f) }
+    val stampAlpha = remember { Animatable(1f) }
+    LaunchedEffect(filled, marked) {
+        if (filled) {
+            scale.snapTo(0.7f)
+            scale.animateTo(1f, Motion.popSpring())
+        } else {
+            scale.snapTo(1f)
+        }
+        if (marked) {
+            stampAngle.snapTo(-8f)
+            stampAlpha.snapTo(0f)
+            stampAngle.animateTo(0f, Motion.fast())
+            stampAlpha.animateTo(1f, Motion.fast())
+        } else {
+            stampAlpha.snapTo(1f)
+        }
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .background(
+                if (filled) Color(palette.primary) else palette.boardEmptyColor(),
+                RoundedCornerShape(4.dp),
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (marked) {
+            Text(
+                "\u2715",
+                color = Color(palette.textDim).copy(alpha = stampAlpha.value),
+                fontSize = 12.sp,
+                modifier = Modifier.graphicsLayer { rotationZ = stampAngle.value },
+            )
         }
     }
 }

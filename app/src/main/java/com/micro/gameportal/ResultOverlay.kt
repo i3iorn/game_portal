@@ -32,9 +32,14 @@ object ResultOverlay {
         }
         val card = MaterialCardView(activity).apply {
             setCardBackgroundColor(palette.surface)
-            radius = Ui.dp(activity, 18f).toFloat()
+            radius = Ui.dp(activity, GameThemeSpec.radiusSheet.value).toFloat()
             cardElevation = Ui.dp(activity, 6f).toFloat()
-            setPadding(Ui.dp(activity, 24f), Ui.dp(activity, 24f), Ui.dp(activity, 24f), Ui.dp(activity, 20f))
+            setPadding(
+                Ui.dp(activity, GameThemeSpec.spaceXl.value),
+                Ui.dp(activity, GameThemeSpec.spaceXl.value),
+                Ui.dp(activity, GameThemeSpec.spaceXl.value),
+                Ui.dp(activity, GameThemeSpec.spaceLg.value),
+            )
             addView(
                 inner,
                 ViewGroup.LayoutParams(
@@ -46,7 +51,7 @@ object ResultOverlay {
         inner.addView(
             TextView(activity).apply {
                 text = title
-                textSize = 22f
+                textSize = GameThemeSpec.typeDialogTitle.value
                 setTextColor(palette.text)
                 gravity = Gravity.CENTER
             },
@@ -58,10 +63,15 @@ object ResultOverlay {
         inner.addView(
             TextView(activity).apply {
                 text = detail
-                textSize = 14f
+                textSize = GameThemeSpec.typeButton.value
                 setTextColor(palette.textDim)
                 gravity = Gravity.CENTER
-                setPadding(0, Ui.dp(activity, 8f), 0, Ui.dp(activity, 16f))
+                setPadding(
+                    0,
+                    Ui.dp(activity, GameThemeSpec.spaceSm.value),
+                    0,
+                    Ui.dp(activity, GameThemeSpec.spaceLg.value),
+                )
             },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -88,6 +98,7 @@ object ResultOverlay {
             window?.apply {
                 setBackgroundDrawable(ColorDrawable(0x99000000.toInt()))
                 setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setWindowAnimations(R.style.GameDialogAnimation)
             }
         }
         dialog.show()

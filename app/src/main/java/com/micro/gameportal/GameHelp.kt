@@ -43,13 +43,23 @@ object GameHelp {
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = Ui.rounded(activity, palette.surface, radiusDp = 18f, ripple = false)
-            setPadding(Ui.dp(activity, 24f), Ui.dp(activity, 24f), Ui.dp(activity, 24f), Ui.dp(activity, 16f))
+            background = Ui.rounded(
+                activity,
+                palette.surface,
+                radiusDp = GameThemeSpec.radiusSheet.value,
+                ripple = false,
+            )
+            setPadding(
+                Ui.dp(activity, GameThemeSpec.spaceXl.value),
+                Ui.dp(activity, GameThemeSpec.spaceXl.value),
+                Ui.dp(activity, GameThemeSpec.spaceXl.value),
+                Ui.dp(activity, GameThemeSpec.spaceLg.value),
+            )
         }
         card.addView(
             TextView(activity).apply {
                 text = "How to play"
-                textSize = 20f
+                textSize = GameThemeSpec.typeTitle.value
                 setTextColor(palette.text)
                 gravity = Gravity.CENTER
             },
@@ -61,9 +71,14 @@ object GameHelp {
         card.addView(
             TextView(activity).apply {
                 text = TEXTS[key] ?: ""
-                textSize = 14f
+                textSize = GameThemeSpec.typeButton.value
                 setTextColor(palette.textDim)
-                setPadding(0, Ui.dp(activity, 12f), 0, Ui.dp(activity, 16f))
+                setPadding(
+                    0,
+                    Ui.dp(activity, GameThemeSpec.spaceMd.value),
+                    0,
+                    Ui.dp(activity, GameThemeSpec.spaceLg.value),
+                )
             },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -78,6 +93,7 @@ object GameHelp {
             window?.apply {
                 setBackgroundDrawable(ColorDrawable(0x99000000.toInt()))
                 setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setWindowAnimations(R.style.GameDialogAnimation)
             }
         }
         closeAction = { dialog.dismiss() }
