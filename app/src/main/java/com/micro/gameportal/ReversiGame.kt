@@ -33,6 +33,13 @@ class ReversiGame {
     var passed: Boolean = false
         private set
 
+    /** Discs flipped by the most recent move (for the 400ms highlight). */
+    var lastFlips: List<Int> = emptyList()
+        private set
+    /** Change in Dark's disc count caused by the most recent move. */
+    var lastDarkDelta: Int = 0
+        private set
+
     /** True when neither side has a legal move. */
     val isOver: Boolean
         get() = legalMoves(DARK).isEmpty() && legalMoves(LIGHT).isEmpty()
@@ -53,6 +60,8 @@ class ReversiGame {
         setCell(3, 4, DARK)
         current = DARK
         passed = false
+        lastFlips = emptyList()
+        lastDarkDelta = 0
     }
 
     /** Restores a previously saved state without validation (trust the saver). */
@@ -60,6 +69,8 @@ class ReversiGame {
         this.cells = cells.copyOf()
         this.current = current
         this.passed = false
+        lastFlips = emptyList()
+        lastDarkDelta = 0
     }
 
     /** 0 = draw, otherwise the color with more discs. */
@@ -118,8 +129,11 @@ class ReversiGame {
         if (isOver) return false
         val flips = flipsFor(current, index)
         if (flips.isEmpty()) return false
+        val beforeDark = darkCount
         cells[index] = current
         for (flip in flips) cells[flip] = current
+        lastFlips = flips
+        lastDarkDelta = darkCount - beforeDark
 
         val opponent = opponentOf(current)
         current = opponent

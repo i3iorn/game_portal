@@ -4,6 +4,9 @@ import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,7 +30,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +93,7 @@ class MemoryActivity : ComponentActivity() {
         val scope = CoroutineScope(Dispatchers.Main)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     MemoryScreen(
                         holder = holder,
@@ -105,6 +116,7 @@ class MemoryActivity : ComponentActivity() {
                             Autosave.clear(this, "memory")
                             showOverlay = true
                         },
+                        onFlipFeedback = { Feedback.play(this, Feedback.Sound.FLIP) },
                         onMismatchFeedback = {
                             Feedback.play(this, Feedback.Sound.MISMATCH)
                             window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -133,6 +145,7 @@ class MemoryActivity : ComponentActivity() {
                                 showOverlay = false
                             },
                             onClose = { showOverlay = false },
+                            won = true,
                         )
                     }
                 }
@@ -165,6 +178,7 @@ private fun MemoryScreen(
     onFirstFlip: () -> Unit,
     onMoveEnd: () -> Unit,
     onCleared: () -> Unit,
+    onFlipFeedback: () -> Unit,
     onMismatchFeedback: () -> Unit,
     onMatchFeedback: () -> Unit,
     onNewGame: () -> Unit,
@@ -177,7 +191,9 @@ private fun MemoryScreen(
     var showConfirmNewGame by remember { mutableStateOf(false) }
 
     fun onCellTap(index: Int) {
-        when (val result = holder.flip(index)) {
+        val result = holder.flip(index)
+        if (result != MemoryGame.FlipResult.Ignored) onFlipFeedback()
+        when (result) {
             is MemoryGame.FlipResult.First -> {
                 revealed = revealed + index
                 if (hintVisible) { onFirstFlip(); hintVisible = false }
@@ -211,12 +227,17 @@ private fun MemoryScreen(
     ) {
         GameTopBar(title = "Memory Match", palette = palette, onBack = onBack, onHelp = onHelp)
 
-        Text(
+        StatusLine(
             if (holder.game.isCleared) "Cleared! All pairs found."
             else "${holder.game.matchedPairs} of ${holder.game.faces.size / 2} pairs found",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(palette.textDim),
-            modifier = Modifier.padding(16.dp).align(Alignment.CenterHorizontally),
+            palette,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        PairsLeftDots(
+            total = holder.game.faces.size / 2,
+            remaining = holder.game.faces.size / 2 - holder.game.matchedPairs,
+            palette = palette,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
         )
         if (hintVisible) {
             Text(
@@ -236,8 +257,9 @@ private fun MemoryScreen(
         ) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = GameThemeSpec.boardMaxWidth)
                     .aspectRatio(1f)
-                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
                     .padding(6.dp)
             ) {
                 repeat(4) { row ->
@@ -246,25 +268,17 @@ private fun MemoryScreen(
                             val index = row * 4 + col
                             val open = holder.game.states[index] == MemoryGame.CardState.MATCHED ||
                                 index in revealed
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .padding(2.dp)
-                                    .background(
-                                        if (open) Color(palette.primary) else palette.boardEmptyColor(),
-                                        RoundedCornerShape(10.dp),
-                                    )
-                                    .clickable { onCellTap(index) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (open) {
-                                    Text(
-                                        holder.game.faces[index],
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = Color(palette.text),
-                                    )
-                                }
+                            key(index) {
+                                MemoryCard(
+                                    open = open,
+                                    face = holder.game.faces[index],
+                                    palette = palette,
+                                    onClick = { onCellTap(index) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .padding(2.dp),
+                                )
                             }
                         }
                     }
@@ -286,6 +300,78 @@ private fun MemoryScreen(
                     palette = palette,
                 )
             }
+        }
+    }
+}
+
+/** A card that flips in 3D; the face swaps at the 90-degree midpoint. */
+@Composable
+private fun MemoryCard(
+    open: Boolean,
+    face: String,
+    palette: Palette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val rotation = remember { Animatable(if (open) 180f else 0f) }
+    val density = LocalDensity.current.density
+    LaunchedEffect(open) {
+        rotation.animateTo(
+            targetValue = if (open) 180f else 0f,
+            animationSpec = tween(
+                durationMillis = Motion.durationMillis(if (open) 220 else 180),
+                easing = FastOutSlowInEasing,
+            ),
+        )
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                rotationY = rotation.value
+                cameraDistance = 12f * density
+            }
+            .background(
+                if (rotation.value > 90f) Color(palette.primary) else palette.boardEmptyColor(),
+                RoundedCornerShape(GameThemeSpec.radiusButton),
+            )
+            .clickable { onClick() }
+            .semantics {
+                contentDescription = if (open) "Card showing $face" else "Face down card"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (rotation.value > 90f) {
+            Text(
+                face,
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color(palette.text),
+                modifier = Modifier.graphicsLayer { rotationY = 180f },
+            )
+        }
+    }
+}
+
+/** A quiet row of pair dots: found pairs fill with the accent color. */
+@Composable
+private fun PairsLeftDots(
+    total: Int,
+    remaining: Int,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.padding(bottom = GameThemeSpec.spaceSm),
+        horizontalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceXs),
+    ) {
+        repeat(total) { i ->
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(
+                        if (i < remaining) Color(palette.accent) else Color(palette.textDim).copy(alpha = 0.3f),
+                        RoundedCornerShape(50),
+                    ),
+            )
         }
     }
 }

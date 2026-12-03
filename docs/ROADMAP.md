@@ -1,8 +1,36 @@
 # Game Portal — Visual & UX Roadmap (v0.6 → v0.7)
 
-Written 2026-12-03 against the codebase as of v0.5.8. Every item names the
-files it touches, its size (S/M/L) and a measurable acceptance check. Order
-is deliberate: P0 creates the machinery P1 uses; P2 is independent of P1.
+> Written 2026-12-03 against the codebase as of v0.5.8. Every item names the
+> files it touches, its size (S/M/L) and a measurable acceptance check. Order
+> is deliberate: P0 creates the machinery P1 uses; P2 is independent of P1.
+
+## ✅ Status (v0.7.0)
+
+### P0 — Design tokens & motion foundation — **DONE** (commit 1906d7d)
+- [x] 0.1 Token object `GameThemeSpec` (spacing, radii, type scale, durations, springs)
+- [x] 0.2 Status-bar icon color per palette (`Palette.isLight` in `Ui.setupEnter`)
+- [x] 0.3 Reduce-motion respect (`Motion.reduced` driven by system animator scale)
+- [x] 0.4 Typography pass — all top bars identical (tokens in `GameTopBar`, `StatusLine`, `HintLine`, `GameButton`)
+
+### P1 — Visual upgrade — **DONE** (commit a2f7933)
+- [x] 1.1 Board animations for all 8 games (2048 merge/bounce/spawn, Connect Four disc fall, Memory flip, Puzzle slide, Minesweeper cascade + blast, Lights Out pulse, Reversi disc flip, Nonogram fill pop)
+- [x] 1.2 Overlay/dialog entrances with spring scale + scrim fade; win confetti burst
+- [x] 1.3 Home 2-column grid + "Resume" chip when autosave exists
+- [x] 1.4 Adaptive launcher icon + Material You dynamic color option in Settings
+- [x] 1.5 Palette contrast audit script + theme-picker swatch chips
+
+### P2 — UX improvements — **DONE** (commit b50d7c7)
+- [x] 2.1 Predictive back + overlay→dialog→exit ladder; process-death restore audit per game; pause timer while overlay/dialog visible
+- [x] 2.2 Per-game stats sheet (played/won/win-rate/best per config) + distinct game-event sounds
+- [x] 2.3 Accessibility: TalkBack semantics on top-bar/board cells, live status region, 130% font scaling verified, 480dp board cap
+- [x] 2.4 Minesweeper "flags left" badge + persistent flag hint; Nonogram clue cross-out on completed lines
+- [x] 2.5 Settings grouped into Appearance / Feedback / Data sections
+
+### P3 — Engine niceties — **NOT DONE**
+- Reversi capture delta + flip highlight; 2048 top-tile display; Memory pairs-left dots.
+
+### P4 — Guardrails — **PARTIAL** (ui-checklist.md added; screenshot tests pending)
+- `docs/ui-checklist.md` added for manual pre-release QA; Paparazzi/Robolectric golden-image tests not yet implemented.
 
 ---
 

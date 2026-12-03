@@ -31,6 +31,19 @@ class Game2048(
         private set
     val isOver: Boolean get() = status == LOST
 
+    /** One tile's journey during the most recent successful move. */
+    data class TileMove(val from: Int, val to: Int, val value: Int, val merged: Boolean)
+
+    /** Movement metadata for the last successful move; empty after undo/restore. */
+    var lastMoves: List<TileMove> = emptyList()
+        private set
+    /** Index of the tile spawned by the last move, or -1. */
+    var lastSpawn: Int = -1
+        private set
+    /** Destinations that received a merge during the last move. */
+    var lastMergedTargets: Set<Int> = emptySet()
+        private set
+
     private var random = Random(seed)
     private var winAnnounced = false
 
@@ -65,6 +78,9 @@ class Game2048(
         score = 0
         status = 0
         winAnnounced = false
+        lastMoves = emptyList()
+        lastSpawn = -1
+        lastMergedTargets = emptySet()
         clearUndo()
         spawn()
         spawn()
@@ -76,6 +92,9 @@ class Game2048(
         score = savedScore
         status = savedStatus
         winAnnounced = savedWinAnnounced
+        lastMoves = emptyList()
+        lastSpawn = -1
+        lastMergedTargets = emptySet()
         clearUndo()
     }
 
@@ -89,6 +108,9 @@ class Game2048(
         score = snapshot.score
         status = snapshot.status
         winAnnounced = snapshot.winAnnounced
+        lastMoves = emptyList()
+        lastSpawn = -1
+        lastMergedTargets = emptySet()
         return true
     }
 
@@ -108,17 +130,27 @@ class Game2048(
         val snapshot = Snapshot(board.copyOf(), score, status, winAnnounced)
         var changed = false
         var gained = 0
+        val moves = mutableListOf<TileMove>()
+        val mergedTargets = mutableSetOf<Int>()
         for (line in lines(direction)) {
-            val result = collapse(line.map { board[it] })
+            val result = collapse(line)
             if (!changed && result.values != line.map { board[it] }) changed = true
             gained += result.gained
+            moves.addAll(result.moves)
+            mergedTargets.addAll(result.mergedTargets)
             result.values.forEachIndexed { i, v -> board[line[i]] = v }
         }
         if (changed) {
             undoStack.addLast(snapshot)
             trimUndo()
             score += gained
-            spawn()
+            lastMoves = moves
+            lastMergedTargets = mergedTargets
+            lastSpawn = spawn()
+        } else {
+            lastMoves = emptyList()
+            lastSpawn = -1
+            lastMergedTargets = emptySet()
         }
         if (!winAnnounced && board.any { it >= WIN_TILE }) {
             status = WIN
@@ -129,24 +161,44 @@ class Game2048(
         return changed
     }
 
-    /** Compacts a line toward index 0, merging equal neighbours once each. */
-    private fun collapse(values: List<Int>): CollapseResult {
-        val tiles = values.filter { it != 0 }.toMutableList()
+    /** Compacts one line toward index 0, merging equal neighbours once each. */
+    private fun collapse(line: List<Int>): CollapseResult {
+        val tiles = line.mapIndexedNotNull { local, index ->
+            board[index].takeIf { it != 0 }?.let { TileValue(it, index) }
+        }.toMutableList()
+        val values = MutableList(line.size) { 0 }
+        val moves = mutableListOf<TileMove>()
+        val mergedTargets = mutableSetOf<Int>()
         var gained = 0
+        var out = 0
         var i = 0
-        while (i < tiles.size - 1) {
-            if (tiles[i] == tiles[i + 1]) {
-                tiles[i] *= 2
-                gained += tiles[i]
-                tiles.removeAt(i + 1)
+        while (i < tiles.size) {
+            val destination = line[out]
+            if (i + 1 < tiles.size && tiles[i].value == tiles[i + 1].value) {
+                val value = tiles[i].value * 2
+                gained += value
+                mergedTargets.add(destination)
+                moves.add(TileMove(tiles[i].origin, destination, value, merged = true))
+                moves.add(TileMove(tiles[i + 1].origin, destination, value, merged = true))
+                values[out] = value
+                i += 2
+            } else {
+                values[out] = tiles[i].value
+                moves.add(TileMove(tiles[i].origin, destination, tiles[i].value, merged = false))
+                i++
             }
-            i++
+            out++
         }
-        val merged = tiles + List(values.size - tiles.size) { 0 }
-        return CollapseResult(merged, gained)
+        return CollapseResult(values, gained, moves, mergedTargets)
     }
 
-    private data class CollapseResult(val values: List<Int>, val gained: Int)
+    private data class TileValue(val value: Int, val origin: Int)
+    private data class CollapseResult(
+        val values: List<Int>,
+        val gained: Int,
+        val moves: List<TileMove>,
+        val mergedTargets: Set<Int>,
+    )
 
     /** Cell indices of each line, ordered from the edge the tiles move toward. */
     private fun lines(direction: Direction): List<List<Int>> {
@@ -166,10 +218,12 @@ class Game2048(
         return result
     }
 
-    private fun spawn() {
+    private fun spawn(): Int {
         val empty = board.indices.filter { board[it] == 0 }
-        if (empty.isEmpty()) return
-        board[empty.random(random)] = if (random.nextInt(10) < 9) 2 else 4
+        if (empty.isEmpty()) return -1
+        val index = empty.random(random)
+        board[index] = if (random.nextInt(10) < 9) 2 else 4
+        return index
     }
 
     private fun hasMoves(): Boolean {

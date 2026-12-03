@@ -40,8 +40,9 @@ New game, board-size change, opponent toggle, and any progress reset MUST open
 `ConfirmDialog` first (same wording as the existing screens).
 
 ## End of game
-`GameResultOverlay(title, detail, onNewGame, onClose)` — New game (primary) +
-Close (dismiss only, quiet). Never reset the game from Close.
+`GameResultOverlay(title, detail, onNewGame, onClose, won)` — New game (primary) +
+Close (dismiss only, quiet). Pass `won = true` for the confetti burst. Never
+reset the game from Close.
 
 ## Feedback
 Sounds/vibration go through `Feedback` and respect the Settings toggle.
@@ -51,4 +52,9 @@ losses (mine).
 ## Palette
 All colors come from `Palette` (user-selectable). Never hardcode colors; the
 one exception is tile colors for 2048/Connect-Four pieces, which are game
-art, not UI chrome.
+art, not UI chrome. Light presets (Daylight, Paper) also drive dark
+status-bar icons via `Palette.isLight`.
+
+## Release QA
+Run `docs/ui-checklist.md` (every screen × dark/light palette, 130% font and
+reduce-motion) before tagging a release.

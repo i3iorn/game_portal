@@ -73,20 +73,6 @@ class Game2048Holder(initial: Game2048) {
     }
 }
 
-/** The View version's fixed tile palette, kept exactly. */
-private fun tile2048Color(v: Int): Color = when {
-    v >= 1024 -> Color(0xFFFFB300)
-    v >= 512 -> Color(0xFFFB8C00)
-    v >= 256 -> Color(0xFFF4511E)
-    v >= 128 -> Color(0xFFE53935)
-    v >= 64 -> Color(0xFF8E24AA)
-    v >= 32 -> Color(0xFF3949AB)
-    v >= 16 -> Color(0xFF1E88E5)
-    v >= 8 -> Color(0xFF00897B)
-    v >= 4 -> Color(0xFF7CB342)
-    else -> Color(0xFFC0CA33)
-}
-
 class Game2048Activity : ComponentActivity() {
 
     private companion object {
@@ -110,6 +96,7 @@ class Game2048Activity : ComponentActivity() {
         val palette = Palette.current(this)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Game2048Screen(
                         holder = holder,
@@ -137,6 +124,7 @@ class Game2048Activity : ComponentActivity() {
                                     showOverlay = false
                                 },
                                 onClose = { showOverlay = false },
+                                won = true,
                             )
                             else -> GameResultOverlay(
                                 title = "No moves left",
@@ -314,6 +302,12 @@ private fun Game2048Screen(
             palette,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
+        Text(
+            "Top tile ${game.board.max()}",
+            fontSize = GameThemeSpec.typeHint,
+            color = Color(palette.textDim).copy(alpha = 0.8f),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
         if (hintVisible) {
             HintLine(
                 "Swipe to slide and merge tiles",
@@ -326,68 +320,15 @@ private fun Game2048Screen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(16.dp),
+                .padding(GameThemeSpec.spaceLg),
             contentAlignment = Alignment.Center,
         ) {
-            val swipeThresholdPx = with(LocalDensity.current) { 60.dp.toPx() }
-            Column(
-                modifier = Modifier
-                    .aspectRatio(1f)
-                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
-                    .padding(6.dp)
-                    .pointerInput(Unit) {
-                        var startX = 0f
-                        var startY = 0f
-                        var lastX = 0f
-                        var lastY = 0f
-                        detectDragGestures(
-                            onDragStart = { startX = it.x; startY = it.y; lastX = it.x; lastY = it.y },
-                            onDragEnd = {
-                                val dx = lastX - startX
-                                val dy = lastY - startY
-                                when {
-                                    maxOf(abs(dx), abs(dy)) < swipeThresholdPx -> {}
-                                    abs(dx) > abs(dy) ->
-                                        swipe(if (dx > 0) Game2048.Direction.RIGHT else Game2048.Direction.LEFT)
-                                    else ->
-                                        swipe(if (dy > 0) Game2048.Direction.DOWN else Game2048.Direction.UP)
-                                }
-                            },
-                        ) { change, _ ->
-                            lastX = change.position.x
-                            lastY = change.position.y
-                        }
-                    },
-            ) {
-                repeat(game.size) { row ->
-                    Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                        repeat(game.size) { col ->
-                            val index = row * game.size + col
-                            val v = game.board[index]
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .padding(2.dp)
-                                    .background(
-                                        if (v == 0) palette.boardEmptyColor() else tile2048Color(v),
-                                        RoundedCornerShape(10.dp),
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (v != 0) {
-                                    Text(
-                                        v.toString(),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (v >= 8) Color.White else Color(0xFF444444),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            Game2048Board(
+                game = game,
+                version = version,
+                palette = palette,
+                onSwipe = ::swipe,
+            )
         }
 
         Column(

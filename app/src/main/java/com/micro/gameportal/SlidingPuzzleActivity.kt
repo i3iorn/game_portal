@@ -6,9 +6,13 @@ import android.os.Looper
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,13 +23,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 /**
@@ -54,7 +63,11 @@ class SlidingPuzzleHolder(initial: SlidingPuzzleGame) {
     }
 
     fun newGame() { game.newGame(); version++ }
-    fun restore(board: IntArray, moves: Int) { game.restore(board, moves); version++ }
+    fun restart() { game.restart(); version++ }
+    fun restore(board: IntArray, moves: Int, initial: IntArray? = null) {
+        game.restore(board, moves, initial)
+        version++
+    }
 }
 
 class SlidingPuzzleActivity : ComponentActivity() {
@@ -66,6 +79,7 @@ class SlidingPuzzleActivity : ComponentActivity() {
         const val STATE_MOVES = "moves"
         const val STATE_ELAPSED = "elapsed"
         const val STATE_SOLVED = "solved"
+        const val STATE_INITIAL = "initial"
     }
 
     private lateinit var holder: SlidingPuzzleHolder
@@ -102,6 +116,7 @@ class SlidingPuzzleActivity : ComponentActivity() {
         val palette = Palette.current(this)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     SlidingPuzzleScreen(
                         holder = holder,
@@ -114,6 +129,10 @@ class SlidingPuzzleActivity : ComponentActivity() {
                         onCellTap = ::onCellTap,
                         onResize = ::onResize,
                         onNewGame = ::onNewGame,
+                        onRestart = ::onRestartBoard,
+                        onTimerPause = { paused ->
+                            if (paused) pauseTimer() else resumeTimer()
+                        },
                         onHintSeen = { settings.markHintSeen("puzzle") },
                     )
                     if (showOverlay) {
@@ -123,6 +142,7 @@ class SlidingPuzzleActivity : ComponentActivity() {
                             palette = palette,
                             onNewGame = ::onNewGame,
                             onClose = { showOverlay = false },
+                            won = true,
                         )
                     }
                 }
@@ -137,6 +157,7 @@ class SlidingPuzzleActivity : ComponentActivity() {
         outState.putInt(STATE_MOVES, holder.game.moves)
         outState.putLong(STATE_ELAPSED, elapsedMs())
         outState.putBoolean(STATE_SOLVED, holder.game.isSolved)
+        outState.putIntArray(STATE_INITIAL, holder.game.initialSnapshot())
     }
 
     override fun onResume() {
@@ -162,6 +183,7 @@ class SlidingPuzzleActivity : ComponentActivity() {
                 .putString("board", holder.game.board.joinToString(","))
                 .putInt("moves", holder.game.moves)
                 .putLong("elapsed", elapsedBaseMs)
+                .putString("initial", holder.game.initialSnapshot().joinToString(","))
                 .apply()
         }
     }
@@ -171,14 +193,17 @@ class SlidingPuzzleActivity : ComponentActivity() {
     private fun restoreOrStart(saved: Bundle?) {
         val board = saved?.getIntArray(STATE_BOARD)
         if (board != null && !saved.getBoolean(STATE_SOLVED)) {
-            holder.restore(board, saved.getInt(STATE_MOVES))
+            holder.restore(board, saved.getInt(STATE_MOVES), saved.getIntArray(STATE_INITIAL))
             elapsedBaseMs = saved.getLong(STATE_ELAPSED)
             solvedElapsedMs = -1L
         } else if (board == null && Autosave.exists(this, "puzzle", "board")) {
             val autosave = Autosave.prefs(this, "puzzle")
+            val initial = autosave.getString("initial", null)
+                ?.split(",")?.mapNotNull { it.toIntOrNull() }?.toIntArray()
             holder.restore(
                 autosave.getString("board", "")!!.split(",").map { it.toInt() }.toIntArray(),
                 autosave.getInt("moves", 0),
+                initial,
             )
             elapsedBaseMs = autosave.getLong("elapsed", 0L)
             solvedElapsedMs = -1L
@@ -208,6 +233,35 @@ class SlidingPuzzleActivity : ComponentActivity() {
         GameSettings(this).puzzleSize = nextSize(GameSettings.PUZZLE_SIZES, holder.game.size)
         autosaveDisabled = true
         recreate()
+    }
+
+    /** Freezes the clock while a dialog covers the board. */
+    private fun pauseTimer() {
+        if (!running) return
+        elapsedBaseMs = elapsedMs()
+        running = false
+        handler.removeCallbacks(tick)
+    }
+
+    private fun resumeTimer() {
+        if (running || solvedElapsedMs >= 0) return
+        startedAtMs = System.currentTimeMillis()
+        running = true
+        handler.removeCallbacks(tick)
+        handler.postDelayed(tick, TICK_MS)
+    }
+
+    private fun onRestartBoard() {
+        if (holder.game.moves == 0) return
+        Autosave.clear(this, "puzzle")
+        holder.restart()
+        elapsedBaseMs = 0L
+        solvedElapsedMs = -1L
+        startedAtMs = System.currentTimeMillis()
+        running = true
+        handler.removeCallbacks(tick)
+        handler.postDelayed(tick, TICK_MS)
+        showOverlay = false
     }
 
     private fun onNewGame() {
@@ -257,6 +311,8 @@ private fun SlidingPuzzleScreen(
     onCellTap: (Int) -> Boolean,
     onResize: () -> Unit,
     onNewGame: () -> Unit,
+    onRestart: () -> Unit,
+    onTimerPause: (Boolean) -> Unit,
     onHintSeen: () -> Unit,
 ) {
     // Read the holder/timer version states so this scope recomposes on moves and ticks.
@@ -268,6 +324,9 @@ private fun SlidingPuzzleScreen(
     var hintVisible by remember { mutableStateOf(showHint) }
     var showConfirmNewGame by remember { mutableStateOf(false) }
     var showConfirmResize by remember { mutableStateOf(false) }
+    LaunchedEffect(showConfirmNewGame, showConfirmResize) {
+        onTimerPause(showConfirmNewGame || showConfirmResize)
+    }
 
     val game = holder.game
     val size = game.size
@@ -300,41 +359,42 @@ private fun SlidingPuzzleScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
+                    .widthIn(max = GameThemeSpec.boardMaxWidth)
                     .aspectRatio(1f)
-                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
-                    .padding(6.dp)
+                    .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
+                    .padding(6.dp),
             ) {
-                repeat(size) { row ->
-                    Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                        repeat(size) { col ->
-                            val index = row * size + col
-                            val value = game.board[index]
-                            val isTile = value != emptyValue
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .padding(2.dp)
-                                    .background(
-                                        if (isTile) Color(palette.primary) else palette.boardEmptyColor(),
-                                        RoundedCornerShape(10.dp),
-                                    )
-                                    .clickable {
-                                        val moved = onCellTap(index)
-                                        if (moved && hintVisible) {
-                                            onHintSeen()
-                                            hintVisible = false
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isTile) {
-                                    Text(
-                                        value.toString(),
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        color = Color(palette.text),
+                val pitchPx = with(LocalDensity.current) { (maxWidth / size).toPx() }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    repeat(size) { row ->
+                        Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            repeat(size) { col ->
+                                val index = row * size + col
+                                val value = game.board[index]
+                                val isTile = value != emptyValue
+                                key(index) {
+                                    SlidingTile(
+                                        value = value,
+                                        isTile = isTile,
+                                        from = if (game.lastTo == index) game.lastFrom else -1,
+                                        to = index,
+                                        size = size,
+                                        version = holder.version,
+                                        pitchPx = pitchPx,
+                                        palette = palette,
+                                        onClick = {
+                                            val moved = onCellTap(index)
+                                            if (moved && hintVisible) {
+                                                onHintSeen()
+                                                hintVisible = false
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .padding(2.dp),
                                     )
                                 }
                             }
@@ -348,14 +408,23 @@ private fun SlidingPuzzleScreen(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            GameButton(
-                "Board: ${size}x${size}",
-                palette,
-                { showConfirmResize = true },
-                size = GameButtonSize.COMPACT,
-                quiet = true,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(GameThemeSpec.spaceMd)) {
+                GameButton(
+                    "Board: ${size}x${size}",
+                    palette,
+                    { showConfirmResize = true },
+                    size = GameButtonSize.COMPACT,
+                    quiet = true,
+                )
+                GameButton(
+                    "Restart",
+                    palette,
+                    onRestart,
+                    size = GameButtonSize.COMPACT,
+                    quiet = true,
+                )
+            }
+            Spacer(modifier = Modifier.height(GameThemeSpec.spaceMd))
             GameButton("New game", palette, { showConfirmNewGame = true })
             if (showConfirmResize) {
                 ConfirmDialog(
@@ -379,6 +448,68 @@ private fun SlidingPuzzleScreen(
                     palette = palette,
                 )
             }
+        }
+    }
+}
+
+/** A numbered tile that slides from its previous cell when tapped. */
+@Composable
+private fun SlidingTile(
+    value: Int,
+    isTile: Boolean,
+    from: Int,
+    to: Int,
+    size: Int,
+    version: Int,
+    pitchPx: Float,
+    palette: Palette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val offsetX = remember { Animatable(0f) }
+    val offsetY = remember { Animatable(0f) }
+    LaunchedEffect(version) {
+        if (from >= 0 && from != to) {
+            offsetX.snapTo(((from % size) - (to % size)).toFloat())
+            offsetY.snapTo(((from / size) - (to / size)).toFloat())
+            offsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = Motion.durationMillis(GameThemeSpec.DURATION_FAST),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+            offsetY.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = Motion.durationMillis(GameThemeSpec.DURATION_FAST),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        } else {
+            offsetX.snapTo(0f)
+            offsetY.snapTo(0f)
+        }
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                translationX = offsetX.value * pitchPx
+                translationY = offsetY.value * pitchPx
+            }
+            .background(
+                if (isTile) Color(palette.primary) else palette.boardEmptyColor(),
+                RoundedCornerShape(GameThemeSpec.radiusButton),
+            )
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isTile) {
+            Text(
+                value.toString(),
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color(palette.text),
+            )
         }
     }
 }

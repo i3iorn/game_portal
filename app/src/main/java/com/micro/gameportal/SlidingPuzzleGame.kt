@@ -24,10 +24,27 @@ class SlidingPuzzleGame(
     var isSolved = true
         private set
 
+    /** Board position at the start of this shuffle, for "restart same board". */
+    private var initialBoard = IntArray(0)
+    var lastFrom: Int = -1
+        private set
+    var lastTo: Int = -1
+        private set
+
     private var random = Random(seed)
 
     init {
         shuffle()
+        initialBoard = board.copyOf()
+    }
+
+    /** Resets to this shuffle's starting position without reshuffling. */
+    fun restart() {
+        board = initialBoard.copyOf()
+        moves = 0
+        isSolved = checkSolved()
+        lastFrom = -1
+        lastTo = -1
     }
 
     /** Starts a fresh, freshly shuffled game. */
@@ -37,14 +54,24 @@ class SlidingPuzzleGame(
         moves = 0
         isSolved = false
         shuffle()
+        initialBoard = board.copyOf()
+        lastFrom = -1
+        lastTo = -1
     }
 
+    /** The shuffle's starting position, persisted so Restart survives rotation. */
+    fun initialSnapshot(): IntArray = initialBoard.copyOf()
+
     /** Restores a previously saved position (e.g. after rotation). */
-    fun restore(savedBoard: IntArray, savedMoves: Int) {
+    fun restore(savedBoard: IntArray, savedMoves: Int, savedInitial: IntArray? = null) {
         require(savedBoard.size == empty) { "Board must have ${empty} cells" }
         board = savedBoard.copyOf()
         moves = savedMoves
         isSolved = checkSolved()
+        initialBoard = savedInitial?.takeIf { it.size == empty }?.copyOf()
+            ?: if (initialBoard.size == empty) initialBoard else board.copyOf()
+        lastFrom = -1
+        lastTo = -1
     }
 
     /**
@@ -58,6 +85,8 @@ class SlidingPuzzleGame(
         val target = index + delta
         board[target] = board[index]
         board[index] = empty
+        lastFrom = index
+        lastTo = target
         moves++
         isSolved = checkSolved()
         return true

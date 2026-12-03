@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,12 +21,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 
@@ -82,6 +91,7 @@ class ReversiActivity : ComponentActivity() {
         val palette = Palette.current(this)
         setContent {
             MaterialTheme(colorScheme = palette.toColorScheme()) {
+                DismissOnBack(showOverlay) { showOverlay = false }
                 Surface(modifier = Modifier.fillMaxSize()) {
                     ReversiScreen(
                         holder = holder,
@@ -110,6 +120,7 @@ class ReversiActivity : ComponentActivity() {
                                 showOverlay = false
                             },
                             onClose = { showOverlay = false },
+                            won = holder.game.winner() != ReversiGame.EMPTY,
                         )
                     }
                 }
@@ -166,6 +177,7 @@ class ReversiActivity : ComponentActivity() {
         if (aiEnabled && holder.game.current != ReversiGame.DARK) return
         settings.markHintSeen("reversi")
         if (!holder.play(index)) return
+        Feedback.play(this, Feedback.Sound.PLACE)
         Feedback.haptic(window.decorView, Feedback.HapticStrength.LIGHT)
         afterMove()
     }
@@ -225,6 +237,7 @@ class ReversiActivity : ComponentActivity() {
             if (!aiEnabled || holder.game.isOver || holder.game.current != ReversiGame.LIGHT) return@Runnable
             val index = reversiBestMove(holder.game)
             if (index >= 0 && holder.play(index)) {
+                Feedback.play(this@ReversiActivity, Feedback.Sound.PLACE)
                 Feedback.haptic(window.decorView, Feedback.HapticStrength.LIGHT)
                 if (holder.game.isOver) {
                     finishRound()
@@ -254,9 +267,19 @@ private fun ReversiScreen(
     var hintVisible by remember { mutableStateOf(showHint) }
     var showConfirmOpponent by remember { mutableStateOf(false) }
     var showConfirmNewGame by remember { mutableStateOf(false) }
+    var highlightFlips by remember { mutableStateOf(false) }
     val version = holder.version // subscribes the screen to game mutations
     val game = holder.game
-    val counts = "Dark ${game.darkCount} \u00b7 Light ${game.lightCount}"
+    LaunchedEffect(version) {
+        if (game.lastFlips.isNotEmpty()) {
+            highlightFlips = true
+            kotlinx.coroutines.delay(400)
+            highlightFlips = false
+        }
+    }
+    val delta = game.lastDarkDelta
+    val counts = "Dark ${game.darkCount} \u00b7 Light ${game.lightCount}" +
+        if (delta != 0) " (${if (delta > 0) "+" else ""}$delta)" else ""
     val status = when {
         game.isOver -> when (game.winner()) {
             ReversiGame.DARK -> "Dark wins!"
@@ -302,9 +325,10 @@ private fun ReversiScreen(
         ) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = GameThemeSpec.boardMaxWidth)
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .background(Color(palette.surface), RoundedCornerShape(14.dp))
+                    .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
                     .padding(6.dp)
             ) {
                 repeat(8) { row ->
@@ -327,18 +351,29 @@ private fun ReversiScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 when {
-                                    value == ReversiGame.DARK || value == ReversiGame.LIGHT -> Box(
-                                        modifier = Modifier
-                                            .fillMaxSize(0.76f) // ~12% inset on each side
-                                            .background(
-                                                if (value == ReversiGame.DARK) {
-                                                    lerp(Color(palette.background), Color.Black, 0.55f)
-                                                } else {
-                                                    Color(palette.accent)
-                                                },
-                                                RoundedCornerShape(50),
-                                            ),
-                                    )
+                                    value == ReversiGame.DARK || value == ReversiGame.LIGHT ->
+                                        key(index) {
+                                            ReversiDisc(
+                                                value = value,
+                                                flipped = index in game.lastFlips,
+                                                version = version,
+                                                highlight = highlightFlips && index in game.lastFlips,
+                                                palette = palette,
+                                                modifier = Modifier
+                                                    .fillMaxSize(0.76f) // ~12% inset on each side
+                                                    .then(
+                                                        if (highlightFlips && index in game.lastFlips) {
+                                                            Modifier.border(
+                                                                2.dp,
+                                                                Color(palette.accent),
+                                                                CircleShape,
+                                                            )
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    ),
+                                            )
+                                        }
                                     isLegal -> Box(
                                         modifier = Modifier
                                             .fillMaxSize(0.34f)
@@ -393,4 +428,54 @@ private fun ReversiScreen(
             }
         }
     }
+}
+
+/** A disc that flips 180° after a capture, swapping colour at the midpoint. */
+@Composable
+private fun ReversiDisc(
+    value: Int,
+    flipped: Boolean,
+    version: Int,
+    highlight: Boolean,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+) {
+    val rotation = remember { Animatable(0f) }
+    val newColor = if (value == ReversiGame.DARK) {
+        lerp(Color(palette.background), Color.Black, 0.55f)
+    } else {
+        Color(palette.accent)
+    }
+    val oldColor = if (value == ReversiGame.DARK) {
+        Color(palette.accent)
+    } else {
+        lerp(Color(palette.background), Color.Black, 0.55f)
+    }
+    LaunchedEffect(version) {
+        if (flipped) {
+            rotation.snapTo(0f)
+            rotation.animateTo(
+                targetValue = 180f,
+                animationSpec = tween(
+                    durationMillis = Motion.durationMillis(260),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        } else {
+            rotation.snapTo(0f)
+        }
+    }
+    val shown = if (flipped && rotation.value < 90f) oldColor else newColor
+    Box(
+        modifier = modifier
+            .graphicsLayer { rotationY = if (flipped) rotation.value else 0f }
+            .background(shown, RoundedCornerShape(50))
+            .then(
+                if (highlight) {
+                    Modifier.border(2.dp, Color(palette.accent), CircleShape)
+                } else {
+                    Modifier
+                },
+            ),
+    )
 }
