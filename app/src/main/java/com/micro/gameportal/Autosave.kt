@@ -18,4 +18,8 @@ object Autosave {
 
     fun exists(context: Context, game: String, key: String): Boolean =
         prefs(context, game).contains(key)
+
+    /** True when a game has any saved round (used for the home Resume chip). */
+    fun any(context: Context, game: String): Boolean =
+        prefs(context, game).all.isNotEmpty()
 }

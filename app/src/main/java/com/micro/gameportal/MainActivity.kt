@@ -5,24 +5,26 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,13 +32,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -61,7 +68,7 @@ private val games = listOf(
     GameSpec("Nonogram", "nonogram", NonogramActivity::class.java, GamePreviewDraw::nonogram),
 )
 
-/** Home screen listing the games, rebuilt in Compose (12 migration step 2). */
+/** Home screen: adaptive 2/3-column grid of game cards with stats and resume. */
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,8 +94,9 @@ private fun HomeContent(
     onOpenSettings: () -> Unit,
     onOpen: (Class<out Activity>) -> Unit,
 ) {
-    // Re-read stats whenever we come back to the foreground.
+    // Re-read stats/autosaves whenever we come back to the foreground.
     var refresh by remember { mutableIntStateOf(0) }
+    var statsFor by remember { mutableStateOf<GameSpec?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -99,73 +107,162 @@ private fun HomeContent(
     }
 
     val palette = Palette.current(activity)
+    val columns = if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
+    val total = remember(refresh) {
+        games.mapNotNull { GameStats.totals(activity, it.key) }
+            .fold(GameStats.Totals(0, 0)) { acc, t ->
+                GameStats.Totals(acc.played + t.played, acc.won + t.won)
+            }
+    }
+
+    DismissOnBack(enabled = statsFor != null) { statsFor = null }
+    Box(modifier = Modifier.fillMaxSize().background(Color(palette.background))) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = GameThemeSpec.spaceLg,
+                vertical = GameThemeSpec.spaceLg,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceMd),
+            verticalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceMd),
+        ) {
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                Header(total, palette)
+            }
+            items(games) { spec ->
+                val stats = remember(refresh, spec.key) { GameStats.summary(activity, spec.key) }
+                val resume = remember(refresh, spec.key) { Autosave.any(activity, spec.key) }
+                GameCard(
+                    spec = spec,
+                    stats = stats,
+                    resume = resume,
+                    palette = palette,
+                    onClick = { onOpen(spec.target) },
+                    onLongClick = { statsFor = spec },
+                    onInfo = { statsFor = spec },
+                )
+            }
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(top = GameThemeSpec.spaceSm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GameButton("Settings", palette, onOpenSettings, quiet = true)
+                }
+            }
+        }
+        statsFor?.let { spec ->
+            GameStatsSheet(
+                title = spec.title,
+                game = spec.key,
+                palette = palette,
+                activity = activity,
+                onDismiss = { statsFor = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Header(
+    total: GameStats.Totals,
+    palette: Palette,
+) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .background(Color(palette.background))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .fillMaxWidth()
+            .padding(bottom = GameThemeSpec.spaceSm),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             "Game Portal",
             style = MaterialTheme.typography.headlineSmall,
             color = Color(palette.text),
-            modifier = Modifier.padding(vertical = 24.dp),
+            modifier = Modifier.padding(top = GameThemeSpec.spaceMd),
         )
-        games.forEach { spec ->
-            GameCard(
-                title = spec.title,
-                key = spec.key,
-                draw = spec.draw,
-                stats = remember(refresh) { GameStats.summary(activity, spec.key) },
-                palette = palette,
-                onClick = { onOpen(spec.target) },
-            )
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        GameButton("Settings", palette, onOpenSettings, quiet = true)
+        Text(
+            if (total.played == 0L) "Pick a game to start"
+            else "${total.played} games played · ${total.won} won",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color(palette.textDim),
+            modifier = Modifier.padding(top = GameThemeSpec.spaceXs),
+        )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GameCard(
-    title: String,
-    key: String,
-    draw: (android.graphics.Canvas, Float) -> Unit,
+    spec: GameSpec,
     stats: String?,
+    resume: Boolean,
     palette: Palette,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onInfo: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
-            .padding(vertical = 4.dp)
             .fillMaxWidth()
-            .background(Color(palette.surface), RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(12.dp, 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = 210.dp)
+            .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(GameThemeSpec.spaceMd)
+            .semantics { contentDescription = "${spec.title} card" },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AndroidView(
-            factory = { context -> GamePreviewView(context) { canvas, s -> draw(canvas, s) } },
-            modifier = Modifier.size(80.dp),
-        )
-        Spacer(modifier = Modifier.size(12.dp))
-        Column(verticalArrangement = Arrangement.Center) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Text(
-                title.uppercase(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color(palette.text),
+                "i",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(palette.textDim),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .semantics { contentDescription = "${spec.title} statistics" }
+                    .combinedClickable(onClick = onInfo, onLongClick = onInfo)
+                    .padding(horizontal = GameThemeSpec.spaceSm, vertical = GameThemeSpec.spaceXs),
             )
-            stats?.let {
+        }
+        AndroidView(
+            factory = { context -> GamePreviewView(context) { canvas, s -> spec.draw(canvas, s) } },
+            modifier = Modifier
+                .size(88.dp)
+                .padding(top = GameThemeSpec.spaceXs),
+        )
+        Spacer(modifier = Modifier.height(GameThemeSpec.spaceSm))
+        Text(
+            spec.title.uppercase(),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = Color(palette.text),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        Text(
+            stats ?: "Not played yet",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(palette.textDim),
+            modifier = Modifier.padding(top = 2.dp),
+            maxLines = 1,
+        )
+        // Reserved slot keeps every card the same height with or without a save.
+        Box(
+            modifier = Modifier.height(26.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (resume) {
                 Text(
-                    it,
+                    "RESUME",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(palette.textDim),
-                    modifier = Modifier.padding(top = 2.dp),
+                    fontWeight = FontWeight.Bold,
+                    color = Color(palette.background),
+                    modifier = Modifier
+                        .background(Color(palette.accent), RoundedCornerShape(50))
+                        .padding(horizontal = GameThemeSpec.spaceSm, vertical = 2.dp),
                 )
             }
         }

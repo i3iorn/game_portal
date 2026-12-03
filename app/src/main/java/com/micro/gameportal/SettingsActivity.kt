@@ -1,19 +1,23 @@
 package com.micro.gameportal
 
+import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** Settings, rebuilt in Compose (12 migration reference screen). */
+/** Settings grouped into Appearance, Feedback and Data sections. */
 class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,25 +43,25 @@ class SettingsActivity : ComponentActivity() {
         val settings = GameSettings(this)
         setContent {
             MaterialTheme(
-                colorScheme = paletteColorScheme(Palette.byIndex(settings.colorTheme)),
+                colorScheme = Palette.current(this).toColorScheme(),
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    SettingsContent(settings) { finish() }
+                    SettingsContent(this, settings) { finish() }
                 }
             }
         }
     }
-
-    private fun nextSize(options: List<Int>, current: Int): Int =
-        options[(options.indexOf(current).coerceAtLeast(0) + 1) % options.size]
 }
 
 @Composable
-private fun SettingsContent(settings: GameSettings, onFinish: () -> Unit) {
+private fun SettingsContent(context: Context, settings: GameSettings, onFinish: () -> Unit) {
     var colorTheme by remember { mutableIntStateOf(settings.colorTheme) }
     var feedback by remember { mutableStateOf(settings.feedbackEnabled) }
+    var dynamic by remember { mutableStateOf(settings.dynamicColor) }
+    var confirmReset by remember { mutableStateOf(false) }
+    var statsCleared by remember { mutableStateOf(false) }
 
-    val palette = Palette.byIndex(colorTheme)
+    val palette = if (dynamic) Palette.current(context) else Palette.byIndex(colorTheme)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -65,26 +69,61 @@ private fun SettingsContent(settings: GameSettings, onFinish: () -> Unit) {
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(GameThemeSpec.spaceLg),
     ) {
         GameTopBar(title = "Settings", palette = palette, onBack = onFinish)
 
-        // Game-specific options live inside each game screen; only global
-        // options belong here.
-        SectionHeader("GENERAL", palette.textDim)
-        OptionRow("Color theme", Palette.byIndex(colorTheme).name, palette) {
-            colorTheme = (colorTheme + 1) % Palette.PRESETS.size
-            settings.colorTheme = colorTheme
+        SectionHeader("APPEARANCE", palette.textDim)
+        ThemeRow(
+            swatches = Palette.byIndex(colorTheme),
+            dynamic = dynamic,
+            value = if (dynamic) "System" else Palette.byIndex(colorTheme).name,
+            palette = palette,
+        ) {
+            if (!dynamic) {
+                colorTheme = (colorTheme + 1) % Palette.PRESETS.size
+                settings.colorTheme = colorTheme
+            }
         }
+        if (Build.VERSION.SDK_INT >= 31) {
+            OptionRow(
+                "Follow system colors",
+                if (dynamic) "On" else "Off",
+                palette,
+            ) {
+                dynamic = !dynamic
+                settings.dynamicColor = dynamic
+            }
+        }
+
+        SectionHeader("FEEDBACK", palette.textDim)
         OptionRow("Sound & vibration", if (feedback) "On" else "Off", palette) {
             feedback = !feedback
             settings.feedbackEnabled = feedback
         }
+
+        SectionHeader("DATA", palette.textDim)
+        OptionRow(
+            "Stats",
+            if (statsCleared) "Cleared" else "Reset stats",
+            palette,
+        ) { confirmReset = true }
+    }
+
+    if (confirmReset) {
+        ConfirmDialog(
+            title = "Reset all stats?",
+            detail = "Played and won counters for every game will be cleared.",
+            confirmLabel = "Reset",
+            onConfirm = {
+                GameStats.resetAll(context)
+                statsCleared = true
+            },
+            onCancel = { confirmReset = false },
+            palette = palette,
+        )
     }
 }
-
-private fun nextSize(options: List<Int>, current: Int): Int =
-    options[(options.indexOf(current).coerceAtLeast(0) + 1) % options.size]
 
 @Composable
 private fun SectionHeader(text: String, color: Int) {
@@ -92,17 +131,71 @@ private fun SectionHeader(text: String, color: Int) {
         text = text,
         style = MaterialTheme.typography.labelSmall,
         color = Color(color),
-        letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified,
-        modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
+        modifier = Modifier.padding(top = GameThemeSpec.spaceXl, bottom = GameThemeSpec.spaceXs),
+    )
+}
+
+/** Theme picker row with three swatch dots: background, primary, accent. */
+@Composable
+private fun ThemeRow(
+    swatches: Palette,
+    dynamic: Boolean,
+    value: String,
+    palette: Palette,
+    onCycle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = GameThemeSpec.spaceXs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Color theme",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color(palette.text),
+            modifier = Modifier.weight(1f),
+        )
+        Row(
+            modifier = Modifier
+                .background(Color(palette.surfaceDim), RoundedCornerShape(GameThemeSpec.radiusButton))
+                .clickable(enabled = !dynamic) { onCycle() }
+                .padding(horizontal = GameThemeSpec.spaceMd, vertical = GameThemeSpec.spaceSm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Swatch(Color(swatches.background))
+                Swatch(Color(swatches.primary))
+                Swatch(Color(swatches.accent))
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(palette.textDim),
+                modifier = Modifier.padding(start = GameThemeSpec.spaceSm),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Swatch(color: Color) {
+    Box(
+        modifier = Modifier
+            .size(12.dp)
+            .background(color, CircleShape),
     )
 }
 
 @Composable
-private fun OptionRow(label: String, value: String, palette: Palette, onCycle: () -> Unit) {  // values are ARGB ints from Palette
+private fun OptionRow(label: String, value: String, palette: Palette, onCycle: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = GameThemeSpec.spaceXs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -118,22 +211,10 @@ private fun OptionRow(label: String, value: String, palette: Palette, onCycle: (
             modifier = Modifier
                 .background(
                     Color(palette.surfaceDim),
-                    RoundedCornerShape(10.dp),
+                    RoundedCornerShape(GameThemeSpec.radiusButton),
                 )
                 .clickable { onCycle() }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = GameThemeSpec.spaceLg, vertical = GameThemeSpec.spaceMd),
         )
     }
 }
-
-/** Maps a [Palette] to a Material 3 color scheme so Compose follows the theme picker. */
-private fun paletteColorScheme(palette: Palette) = androidx.compose.material3.darkColorScheme(
-    primary = Color(palette.primary),
-    onPrimary = Color(palette.background),
-    surface = Color(palette.background),
-    onSurface = Color(palette.text),
-    surfaceVariant = Color(palette.surfaceDim),
-    onSurfaceVariant = Color(palette.textDim),
-    secondary = Color(palette.accent),
-    onSecondary = Color(palette.background),
-)
