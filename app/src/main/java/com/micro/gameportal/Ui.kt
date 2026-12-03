@@ -36,7 +36,12 @@ object Ui {
         (value * context.resources.displayMetrics.density + 0.5f).toInt()
 
     /** Rounded, ripple-enabled background for buttons, cells and cards. */
-    fun rounded(context: Context, color: Int, radiusDp: Float = 10f, ripple: Boolean = true): android.graphics.drawable.Drawable {
+    fun rounded(
+        context: Context,
+        color: Int,
+        radiusDp: Float = GameThemeSpec.radiusButton.value,
+        ripple: Boolean = true,
+    ): android.graphics.drawable.Drawable {
         val shape = GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(context, radiusDp).toFloat()
@@ -85,8 +90,20 @@ object Ui {
         root.addView(wrapper)
     }
 
-    /** Fade transition for screen switches; call in onCreate and after finish. */
+    /** Fade transition for screen switches; call in onCreate and after finish.
+     *  Also caches the system animation scale (reduce-motion) and colors the
+     *  status-bar icons to contrast with the palette background. */
     fun setupEnter(activity: Activity) {
+        Motion.init(activity)
+        val palette = theme(activity)
+        val decor = activity.window.decorView
+        var flags = decor.systemUiVisibility
+        if (palette.isLight) {
+            flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        } else {
+            flags = flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        }
+        decor.systemUiVisibility = flags
         activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
@@ -110,7 +127,8 @@ object Ui {
         bar.addView(
             TextView(activity).apply {
                 text = "←"
-                textSize = 26f
+                textSize = GameThemeSpec.typeTopBarGlyph.value
+                contentDescription = "Back"
                 setTextColor(palette.text)
                 gravity = Gravity.CENTER
                 background = rounded(activity, palette.surface, ripple = true)
@@ -121,9 +139,9 @@ object Ui {
         bar.addView(
             TextView(activity).apply {
                 text = title
-                textSize = 18f
+                textSize = GameThemeSpec.typeTopBarTitle.value
                 setTextColor(palette.text)
-                setPadding(dp(activity, 12f), 0, 0, 0)
+                setPadding(dp(activity, GameThemeSpec.spaceMd.value), 0, 0, 0)
             },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -134,17 +152,18 @@ object Ui {
             bar.addView(
                 TextView(activity).apply {
                     text = "?"
-                    textSize = 20f
+                    textSize = GameThemeSpec.typeTopBarGlyphSmall.value
+                    contentDescription = "How to play"
                     setTextColor(palette.text)
                     gravity = Gravity.CENTER
                     background = rounded(activity, palette.surface, ripple = true)
                     layoutParams = LinearLayout.LayoutParams(dp(activity, 48f), dp(activity, 48f)).apply {
-                        marginStart = dp(activity, 8f)
+                        marginStart = dp(activity, GameThemeSpec.spaceSm.value)
                     }
                     setOnClickListener { onHelp() }
                 },
                 LinearLayout.LayoutParams(dp(activity, 48f), dp(activity, 48f)).apply {
-                    marginStart = dp(activity, 8f)
+                    marginStart = dp(activity, GameThemeSpec.spaceSm.value)
                 },
             )
         }
@@ -154,10 +173,10 @@ object Ui {
     /** One-time hint line; the caller hides it after the first user input. */
     fun hint(activity: Activity, text: String): TextView = TextView(activity).apply {
         this.text = text
-        textSize = 13f
+        textSize = GameThemeSpec.typeHint.value
         setTextColor(theme(activity).textDim)
         gravity = Gravity.CENTER
-        setPadding(0, dp(activity, 4f), 0, dp(activity, 4f))
+        setPadding(0, dp(activity, GameThemeSpec.spaceXs.value), 0, dp(activity, GameThemeSpec.spaceXs.value))
     }
 
     /**
@@ -208,28 +227,39 @@ object Ui {
     /** Big screen title. */
     fun title(activity: Activity, text: String): TextView = TextView(activity).apply {
         this.text = text
-        textSize = 26f
+        textSize = GameThemeSpec.typeDisplayTitle.value
         setTextColor(theme(activity).text)
         gravity = Gravity.CENTER
-        setPadding(0, dp(activity, 24f), 0, dp(activity, 8f))
+        setPadding(0, dp(activity, GameThemeSpec.spaceXl.value), 0, dp(activity, GameThemeSpec.spaceSm.value))
     }
 
     /** Live game status line, centered above the board. */
     fun status(activity: Activity, initial: String = ""): TextView = TextView(activity).apply {
         text = initial
-        textSize = 15f
+        textSize = GameThemeSpec.typeStatus.value
         setTextColor(theme(activity).textDim)
         gravity = Gravity.CENTER
-        setPadding(0, dp(activity, 16f), 0, dp(activity, 12f))
+        setPadding(
+            0,
+            dp(activity, GameThemeSpec.spaceLg.value),
+            0,
+            dp(activity, GameThemeSpec.spaceMd.value),
+        )
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
     /** Small uppercase section caption for list screens. */
     fun header(activity: Activity, caption: String): TextView = TextView(activity).apply {
         text = caption
-        textSize = 12f
+        textSize = GameThemeSpec.typeCaption.value
         setTextColor(theme(activity).textDim)
         letterSpacing = 0.1f
-        setPadding(dp(activity, 8f), dp(activity, 24f), dp(activity, 8f), dp(activity, 4f))
+        setPadding(
+            dp(activity, GameThemeSpec.spaceSm.value),
+            dp(activity, GameThemeSpec.spaceXl.value),
+            dp(activity, GameThemeSpec.spaceSm.value),
+            dp(activity, GameThemeSpec.spaceXs.value),
+        )
     }
 
     /** The button size scale (see class doc). */
@@ -253,10 +283,15 @@ object Ui {
         onClick: () -> Unit,
     ): MaterialButton = MaterialButton(activity).apply {
         text = label
-        textSize = 14f
+        textSize = GameThemeSpec.typeButton.value
         isAllCaps = true
         minHeight = dp(activity, size.heightDp.toFloat())
-        setPadding(dp(activity, 20f), 0, dp(activity, 20f), 0)
+        setPadding(
+            dp(activity, GameThemeSpec.buttonPaddingHorizontal.value),
+            0,
+            dp(activity, GameThemeSpec.buttonPaddingHorizontal.value),
+            0,
+        )
         val palette = theme(activity)
         if (quiet) {
             background = rounded(activity, palette.surfaceDim, ripple = true)
@@ -316,6 +351,9 @@ data class Palette(
     val textDim: Int,
     val accent: Int,
 ) {
+    /** True when the background needs dark status-bar icons. */
+    val isLight: Boolean get() = Color.luminance(background) > 0.5f
+
     companion object {
         val PRESETS = listOf(
             Palette(
@@ -399,6 +437,8 @@ data class Palette(
         fun current(context: Context): Palette {
             val index = context.getSharedPreferences("game_settings", Context.MODE_PRIVATE)
                 .getInt("color_theme", 0)
+            val dynamic = dynamicPalette(context)
+            if (dynamic != null) return dynamic
             val cache = cached
             if (cache != null && cache.first == index) return cache.second
             val palette = byIndex(index)

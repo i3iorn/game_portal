@@ -41,6 +41,11 @@ class GameSettings(private val context: Context) {
         get() = prefs.getInt("color_theme", 0)
         set(value) = prefs.edit().putInt("color_theme", value).apply()
 
+    /** Material You: derive the palette from the system wallpaper (API 31+). */
+    var dynamicColor: Boolean
+        get() = prefs.getBoolean("dynamic_color", false)
+        set(value) = prefs.edit().putBoolean("dynamic_color", value).apply()
+
     /** One-time hint bookkeeping, keyed per game. */
     fun hintSeen(key: String): Boolean = prefs.getBoolean("hint_$key", false)
     fun markHintSeen(key: String) = prefs.edit().putBoolean("hint_$key", true).apply()
