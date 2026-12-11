@@ -33,6 +33,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,6 +95,17 @@ fun Game2048Board(
             .aspectRatio(1f)
             .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
             .padding(6.dp)
+            // TalkBack users can't swipe reliably; offer the four moves as
+            // custom accessibility actions on the board instead.
+            .semantics {
+                contentDescription = "2048 board. Swipe, or use the move actions, to slide tiles."
+                customActions = listOf(
+                    CustomAccessibilityAction("Swipe up") { onSwipe(Game2048.Direction.UP); true },
+                    CustomAccessibilityAction("Swipe down") { onSwipe(Game2048.Direction.DOWN); true },
+                    CustomAccessibilityAction("Swipe left") { onSwipe(Game2048.Direction.LEFT); true },
+                    CustomAccessibilityAction("Swipe right") { onSwipe(Game2048.Direction.RIGHT); true },
+                )
+            }
             .pointerInput(game.size, thresholdDp) {
                 val thresholdPx = thresholdDp.toPx()
                 var startX = 0f

@@ -57,6 +57,7 @@ fun MinesweeperScreen(
     onCellTap: (Int) -> Unit,
     onToggleFlag: (Int) -> Unit,
     onToggleFlagMode: () -> Unit,
+    onTimerPause: (Boolean) -> Unit,
     onNewGame: () -> Unit,
     onChangeField: (Int) -> Unit,
 ) {
@@ -67,6 +68,11 @@ fun MinesweeperScreen(
     // Confirmation state for destructive resets.
     var showConfirmField by remember { mutableStateOf(false) }
     var showConfirmNewGame by remember { mutableStateOf(false) }
+
+    // Freeze the clock while a confirm dialog covers the board.
+    LaunchedEffect(showConfirmField, showConfirmNewGame) {
+        onTimerPause(showConfirmField || showConfirmNewGame)
+    }
 
     // Ticks the status line while the clock runs.
     var tick by remember { mutableIntStateOf(0) }
@@ -172,7 +178,8 @@ fun MinesweeperScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GameButton("Flag mode: ${if (flagMode) "on" else "off"}", palette, onToggleFlagMode, size = GameButtonSize.WIDE)
+            // Quiet toggle: New game below is this screen's one primary action.
+            GameButton("Flag mode: ${if (flagMode) "on" else "off"}", palette, onToggleFlagMode, size = GameButtonSize.WIDE, quiet = true)
             GameButton(
                 "Field: ${GameSettings.MINESWEEPER_PRESETS[preset]}",
                 palette,
@@ -257,8 +264,8 @@ private fun MineCell(
         modifier = modifier
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value; this.alpha = alpha.value }
             .background(Color(background), RoundedCornerShape(GameThemeSpec.radiusCell))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .semantics { contentDescription = description },
+            .semantics { contentDescription = description }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
         val text = when {

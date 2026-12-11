@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -120,7 +122,9 @@ class ReversiActivity : ComponentActivity() {
                                 showOverlay = false
                             },
                             onClose = { showOverlay = false },
-                            won = holder.game.winner() != ReversiGame.EMPTY,
+                            // Confetti only when the human (Dark) won, or any win in 2-player mode.
+                            won = holder.game.winner() == ReversiGame.DARK ||
+                                (holder.game.winner() != ReversiGame.EMPTY && !aiEnabled),
                         )
                     }
                 }
@@ -343,6 +347,14 @@ private fun ReversiScreen(
                                     .fillMaxHeight()
                                     .padding(2.dp)
                                     .background(palette.boardEmptyColor(), RoundedCornerShape(6.dp))
+                                    .semantics {
+                                        contentDescription = when {
+                                            value == ReversiGame.DARK -> "Dark disc, row ${row + 1}, column ${col + 1}"
+                                            value == ReversiGame.LIGHT -> "Light disc, row ${row + 1}, column ${col + 1}"
+                                            isLegal && !game.isOver -> "Empty square, row ${row + 1}, column ${col + 1}. Tap to place a disc"
+                                            else -> "Empty square, row ${row + 1}, column ${col + 1}"
+                                        }
+                                    }
                                     .then(
                                         if (isLegal && !game.isOver) {
                                             Modifier.clickable { tap(index) }

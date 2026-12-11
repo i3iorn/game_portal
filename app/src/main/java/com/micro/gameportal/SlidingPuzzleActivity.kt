@@ -42,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -125,7 +127,12 @@ class SlidingPuzzleActivity : ComponentActivity() {
                         showHint = !settings.hintSeen("puzzle"),
                         statusText = ::statusText,
                         onBack = { Ui.back(this) },
-                        onHelp = { GameHelp.show(this, "puzzle") },
+                        onHelp = {
+                            pauseTimer()
+                            GameHelp.show(this, "puzzle") {
+                                if (!isFinishing && !isDestroyed && !showOverlay) resumeTimer()
+                            }
+                        },
                         onCellTap = ::onCellTap,
                         onResize = ::onResize,
                         onNewGame = ::onNewGame,
@@ -324,8 +331,9 @@ private fun SlidingPuzzleScreen(
     var hintVisible by remember { mutableStateOf(showHint) }
     var showConfirmNewGame by remember { mutableStateOf(false) }
     var showConfirmResize by remember { mutableStateOf(false) }
-    LaunchedEffect(showConfirmNewGame, showConfirmResize) {
-        onTimerPause(showConfirmNewGame || showConfirmResize)
+    var showConfirmRestart by remember { mutableStateOf(false) }
+    LaunchedEffect(showConfirmNewGame, showConfirmResize, showConfirmRestart) {
+        onTimerPause(showConfirmNewGame || showConfirmResize || showConfirmRestart)
     }
 
     val game = holder.game
@@ -419,9 +427,11 @@ private fun SlidingPuzzleScreen(
                 GameButton(
                     "Restart",
                     palette,
-                    onRestart,
+                    { showConfirmRestart = true },
                     size = GameButtonSize.COMPACT,
                     quiet = true,
+                    // Nothing to restart before the first move.
+                    enabled = game.moves > 0,
                 )
             }
             Spacer(modifier = Modifier.height(GameThemeSpec.spaceMd))
@@ -434,6 +444,17 @@ private fun SlidingPuzzleScreen(
                     cancelLabel = "Keep size",
                     onConfirm = { onResize() },
                     onCancel = { showConfirmResize = false },
+                    palette = palette,
+                )
+            }
+            if (showConfirmRestart) {
+                ConfirmDialog(
+                    title = "Restart board?",
+                    detail = "The current board returns to its starting shuffle. A new game shuffles fresh.",
+                    confirmLabel = "Restart",
+                    cancelLabel = "Keep playing",
+                    onConfirm = { onRestart(); showConfirmRestart = false },
+                    onCancel = { showConfirmRestart = false },
                     palette = palette,
                 )
             }
@@ -501,6 +522,9 @@ private fun SlidingTile(
                 if (isTile) Color(palette.primary) else palette.boardEmptyColor(),
                 RoundedCornerShape(GameThemeSpec.radiusButton),
             )
+            .semantics {
+                contentDescription = if (isTile) "Tile $value" else "Empty slot"
+            }
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {

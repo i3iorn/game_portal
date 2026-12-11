@@ -26,8 +26,29 @@
 - [x] 2.4 Minesweeper "flags left" badge + persistent flag hint; Nonogram clue cross-out on completed lines
 - [x] 2.5 Settings grouped into Appearance / Feedback / Data sections
 
-### P3 — Engine niceties — **NOT DONE**
+### P3 — Engine niceties — **DONE** (2026-12-11 polish pass)
 - Reversi capture delta + flip highlight; 2048 top-tile display; Memory pairs-left dots.
+- Sliding Puzzle Restart now confirms before discarding a board (was instant).
+- Full review pass fixes: Tic-Tac-Toe opponent switch asked twice (Compose + View
+  dialogs stacked); Connect Four showed no result overlay when the AI made the
+  finishing move, and its opponent-switch dialog described the reversed modes;
+  Minesweeper flag-mode/field labels never updated (plain vars read in
+  composition); Lights Out hint/confirm state was not `remember`ed, so the
+  hint never hid and confirms never showed; 2048 "best" and Lights Out best
+  were stale during play (values computed once in the activity); the 2048
+  undo-limit dialog claimed the board resets when it only trims history;
+  end-of-game stats/sounds could re-fire on rotation restore (now recorded
+  once, and AI wins over the human no longer play SUCCESS/confetti).
+- Kit: `GameButton(enabled)` with a real disabled style (2048 Undo, Sliding
+  Restart); primary-button label color is contrast-picked (white/ink) instead
+  of `palette.text` (2.8–3.7:1 on preset primaries; home RESUME chip had the
+  same flaw on accent) — covered by `ContrastTest`. Dialogs dismiss on scrim
+  tap, cap card width, and wrap their buttons (FlowRow) at 130% fonts.
+  Springs and the Connect Four disc fall now honour reduce-motion.
+- A11y: cell semantics on Sliding/Lights Out/Nonogram/Reversi boards, 2048
+  board custom swipe actions, Tic-Tac-Toe/Connect Four board descriptions,
+  48dp Settings rows and home info target with spoken state; both timers
+  pause under help/confirm dialogs.
 
 ### P4 — Guardrails — **PARTIAL** (ui-checklist.md added; screenshot tests pending)
 - `docs/ui-checklist.md` added for manual pre-release QA; Paparazzi/Robolectric golden-image tests not yet implemented.

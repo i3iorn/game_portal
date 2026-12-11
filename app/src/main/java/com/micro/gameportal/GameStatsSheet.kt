@@ -38,7 +38,7 @@ fun GameStatsSheet(
     DismissOnBack(enabled = true) {
         if (confirmReset) confirmReset = false else onDismiss()
     }
-    ModalScrim(visible = true) {
+    ModalScrim(visible = true, onDismiss = onDismiss) {
         ModalCard(palette) {
             Text(
                 title,

@@ -96,7 +96,9 @@ class ConnectFourActivity : ComponentActivity() {
                                 showOverlay = false
                             },
                             onClose = { showOverlay = false },
-                            won = holder.game.winner != ConnectFourGame.EMPTY,
+                            // Confetti only when the human (RED) won, or any win in 2-player mode.
+                            won = holder.game.winner == ConnectFourGame.RED ||
+                                (holder.game.winner != ConnectFourGame.EMPTY && !aiEnabled),
                         )
                     }
                 }
@@ -152,22 +154,31 @@ class ConnectFourActivity : ComponentActivity() {
         if (!holder.drop(col)) return
         Feedback.play(this, Feedback.Sound.DROP)
         Feedback.haptic(window.decorView, Feedback.HapticStrength.LIGHT)
-        if (holder.game.winner != ConnectFourGame.EMPTY) {
-            Feedback.play(this, Feedback.Sound.SUCCESS)
-            Feedback.haptic(window.decorView)
-        }
         if (holder.game.isOver) {
-            GameStats.recordEnd(this, "connect4", won = holder.game.winner == ConnectFourGame.RED)
-            Autosave.clear(this, "connect4")
-            overlayTitle = when {
-                holder.game.winner == ConnectFourGame.RED -> "RED wins!"
-                holder.game.winner == ConnectFourGame.YELLOW -> "YELLOW wins!"
-                else -> "Draw"
-            }
-            showOverlay = true
+            finishRound()
         } else {
             scheduleAiMove()
         }
+    }
+
+    /** Shared end-of-round handling for human and AI moves: feedback, stats,
+     *  autosave cleanup and the result overlay. */
+    private fun finishRound() {
+        Feedback.haptic(window.decorView)
+        val humanWon = holder.game.winner == ConnectFourGame.RED
+        when {
+            holder.game.winner == ConnectFourGame.EMPTY -> Feedback.play(this, Feedback.Sound.TICK)
+            !aiEnabled || humanWon -> Feedback.play(this, Feedback.Sound.SUCCESS)
+            else -> Feedback.play(this, Feedback.Sound.ERROR) // AI (YELLOW) beat the human
+        }
+        GameStats.recordEnd(this, "connect4", won = humanWon)
+        Autosave.clear(this, "connect4")
+        overlayTitle = when {
+            holder.game.winner == ConnectFourGame.RED -> "RED wins!"
+            holder.game.winner == ConnectFourGame.YELLOW -> "YELLOW wins!"
+            else -> "Draw"
+        }
+        showOverlay = true
     }
 
     private fun onSwitchOpponent() {
@@ -201,9 +212,7 @@ class ConnectFourActivity : ComponentActivity() {
             if (col >= 0 && holder.drop(col)) {
                 Feedback.play(this, Feedback.Sound.DROP)
                 if (holder.game.isOver) {
-                    Feedback.haptic(window.decorView)
-                    GameStats.recordEnd(this, "connect4", won = false)
-                    Autosave.clear(this, "connect4")
+                    finishRound()
                 }
             }
         }
@@ -233,6 +242,7 @@ private fun ConnectFourScreen(
         game.winner != ConnectFourGame.EMPTY ->
             if (game.winner == ConnectFourGame.RED) "RED wins!" else "YELLOW wins!"
         game.isFull -> "Draw — board is full."
+        aiEnabled && game.current == ConnectFourGame.YELLOW -> "Opponent thinking…"
         else -> if (game.current == ConnectFourGame.RED) "RED to move" else "YELLOW to move"
     }
 
@@ -293,6 +303,7 @@ private fun ConnectFourScreen(
                 update = {
                     it.game = game
                     it.lastDrop = game.lastDrop
+                    it.contentDescription = "Connect Four board. $status. Tap a column to drop a disc."
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -317,8 +328,8 @@ private fun ConnectFourScreen(
             if (showConfirmOpponent) {
                 ConfirmDialog(
                     title = "Switch opponent?",
-                    detail = if (aiEnabled) "The current game will reset for the AI opponent."
-                    else "The current game will reset for two players.",
+                    detail = if (aiEnabled) "The current game will reset for two players."
+                    else "The current game will reset for the AI opponent.",
                     confirmLabel = "Switch",
                     cancelLabel = "Cancel",
                     onConfirm = { onSwitchOpponent(); showConfirmOpponent = false },

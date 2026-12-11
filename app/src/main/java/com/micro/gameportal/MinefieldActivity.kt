@@ -102,7 +102,11 @@ class MinefieldActivity : ComponentActivity() {
                         flagMode = flagMode,
                         clockRunning = running,
                         onBack = { Ui.back(this) },
-                        onHelp = { GameHelp.show(this, "mines") },
+                        onHelp = {
+                            pauseClock()
+                            GameHelp.show(this, "mines") { resumeClock() }
+                        },
+                        onTimerPause = { paused -> if (paused) pauseClock() else resumeClock() },
                         elapsedMs = { elapsedMs() },
                         bestText = { bestText() },
                         onCellTap = ::onCellTap,
@@ -119,6 +123,8 @@ class MinefieldActivity : ComponentActivity() {
                             holder.replaceWith(Minefield(rows = r, cols = c, mineCount = m))
                             this@MinefieldActivity.preset = newPreset
                             elapsedBaseMs = 0
+                            running = false
+                            clockPausedByDialog = false
                             showOverlay = false
                         },
                     )
@@ -139,10 +145,13 @@ class MinefieldActivity : ComponentActivity() {
         }
     }
 
-    private var preset = 0
+    private var preset by mutableIntStateOf(0)
     private var hintConsumed by mutableStateOf(false)
     private var autosaveDisabled = false
-    private var flagMode = false
+    // Compose state: the flag-mode/field labels are read during composition,
+    // so plain vars here would leave the buttons showing stale values.
+    private var flagMode by mutableStateOf(false)
+    private var clockPausedByDialog = false
 
     private fun presetFields(preset: Int): Triple<Int, Int, Int> = when (preset) {
         1 -> Triple(10, 10, 20)
@@ -238,7 +247,24 @@ class MinefieldActivity : ComponentActivity() {
         holder.replaceWith(Minefield(rows = rows, cols = cols, mineCount = mines))
         elapsedBaseMs = 0
         running = false
+        clockPausedByDialog = false
         Autosave.clear(this, "mines")
+    }
+
+    /** Freezes the clock while a dialog (help/confirm) covers the board. */
+    private fun pauseClock() {
+        if (!running) return
+        elapsedBaseMs = elapsedMs()
+        running = false
+        clockPausedByDialog = true
+    }
+
+    private fun resumeClock() {
+        if (!clockPausedByDialog) return
+        clockPausedByDialog = false
+        if (isDestroyed || isFinishing || holder.field.isOver || !holder.field.planted) return
+        startedAtMs = System.currentTimeMillis()
+        running = true
     }
 }
 

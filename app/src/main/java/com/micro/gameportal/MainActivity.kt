@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -181,6 +182,7 @@ private fun Header(
         Text(
             "Game Portal",
             style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
             color = Color(palette.text),
             modifier = Modifier.padding(top = GameThemeSpec.spaceMd),
         )
@@ -210,28 +212,43 @@ private fun GameCard(
             .fillMaxWidth()
             .heightIn(min = 210.dp)
             .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusCard))
+            .semantics {
+                contentDescription = buildString {
+                    append("${spec.title} card. ")
+                    append(stats ?: "Not played yet")
+                    if (resume) append(". Game in progress")
+                    append(". Tap to open, long press for statistics.")
+                }
+            }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(GameThemeSpec.spaceMd)
-            .semantics { contentDescription = "${spec.title} card" },
+            .padding(GameThemeSpec.spaceMd),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "i",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color(palette.textDim),
+            // 48dp target (was a bare "i" glyph with ~24dp of padding).
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .size(48.dp)
                     .semantics { contentDescription = "${spec.title} statistics" }
-                    .combinedClickable(onClick = onInfo, onLongClick = onInfo)
-                    .padding(horizontal = GameThemeSpec.spaceSm, vertical = GameThemeSpec.spaceXs),
-            )
+                    .combinedClickable(onClick = onInfo, onLongClick = onInfo),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Decorative glyph; the parent box carries the description.
+                Text(
+                    "i",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(palette.textDim),
+                )
+            }
         }
         AndroidView(
             factory = { context -> GamePreviewView(context) { canvas, s -> spec.draw(canvas, s) } },
             modifier = Modifier
                 .size(88.dp)
-                .padding(top = GameThemeSpec.spaceXs),
+                .padding(top = GameThemeSpec.spaceXs)
+                // Pure decoration: keep the canvas out of the a11y tree.
+                .clearAndSetSemantics {},
         )
         Spacer(modifier = Modifier.height(GameThemeSpec.spaceSm))
         Text(
@@ -240,14 +257,15 @@ private fun GameCard(
             fontWeight = FontWeight.Bold,
             color = Color(palette.text),
             textAlign = TextAlign.Center,
-            maxLines = 1,
+            maxLines = 2,
         )
         Text(
             stats ?: "Not played yet",
             style = MaterialTheme.typography.labelSmall,
             color = Color(palette.textDim),
             modifier = Modifier.padding(top = 2.dp),
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
         )
         // Reserved slot keeps every card the same height with or without a save.
         Box(
@@ -259,7 +277,9 @@ private fun GameCard(
                     "RESUME",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color(palette.background),
+                    // Contrast-picked: palette.background on accent fails on
+                    // light presets (2.5:1 on Daylight).
+                    color = contrastingContentColor(Color(palette.accent)),
                     modifier = Modifier
                         .background(Color(palette.accent), RoundedCornerShape(50))
                         .padding(horizontal = GameThemeSpec.spaceSm, vertical = 2.dp),

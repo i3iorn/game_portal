@@ -38,7 +38,7 @@ object GameHelp {
             "solve the picture."),
     )
 
-    fun show(activity: Activity, key: String) {
+    fun show(activity: Activity, key: String, onDismiss: (() -> Unit)? = null) {
         val palette = Ui.theme(activity)
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -97,6 +97,9 @@ object GameHelp {
             }
         }
         closeAction = { dialog.dismiss() }
+        if (onDismiss != null) {
+            dialog.setOnDismissListener { onDismiss() }
+        }
         dialog.show()
     }
 }

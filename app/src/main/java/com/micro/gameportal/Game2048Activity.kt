@@ -102,7 +102,10 @@ class Game2048Activity : ComponentActivity() {
                         holder = holder,
                         palette = palette,
                         showHint = !settings.hintSeen("2048"),
-                        bestScore = bestScore(),
+                        // Provider (not a value): the screen subscribes to move
+                        // versions, so re-invoking it there keeps "best" live
+                        // when the current score overtakes it mid-game.
+                        bestScore = { bestScore() },
                         onSwipe = ::onSwipe,
                         onUndo = ::onUndo,
                         onNewGame = ::onNewGame,
@@ -261,7 +264,7 @@ private fun Game2048Screen(
     holder: Game2048Holder,
     palette: Palette,
     showHint: Boolean,
-    bestScore: Long,
+    bestScore: () -> Long,
     onSwipe: (Game2048.Direction) -> Unit,
     onUndo: () -> Unit,
     onNewGame: () -> Unit,
@@ -278,6 +281,7 @@ private fun Game2048Screen(
     // Subscribe to holder mutations so board moves recompose.
     val version = holder.version
     val game = holder.game
+    val best = bestScore()
 
     fun swipe(direction: Game2048.Direction) {
         if (hintVisible) hintVisible = false
@@ -295,8 +299,8 @@ private fun Game2048Screen(
 
         StatusLine(
             when {
-                game.status == Game2048.LOST -> "No moves left! Score: ${game.score}  (best $bestScore)"
-                else -> "Score: ${game.score}  (best $bestScore)" +
+                game.status == Game2048.LOST -> "No moves left! Score: ${game.score}  (best $best)"
+                else -> "Score: ${game.score}  (best $best)" +
                     if (game.status == Game2048.WIN) "  \u2014 2048! Keep going" else ""
             },
             palette,
@@ -337,7 +341,14 @@ private fun Game2048Screen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GameButton("Undo", palette, onUndo, size = GameButtonSize.COMPACT, quiet = true)
+                GameButton(
+                    "Undo",
+                    palette,
+                    onUndo,
+                    size = GameButtonSize.COMPACT,
+                    quiet = true,
+                    enabled = game.canUndo(),
+                )
                 GameButton("New game", palette, { showConfirmNewGame = true })
             }
             GameButton(
@@ -379,7 +390,9 @@ private fun Game2048Screen(
             if (showConfirmUndoLimit) {
                 ConfirmDialog(
                     title = "Change undo limit?",
-                    detail = "The current board and progress will be reset.",
+                    // Changing the limit keeps the board (only the undo history
+                    // is trimmed); best scores are scoped per limit.
+                    detail = "Undo history will be trimmed to the new limit. Best scores are tracked separately for each limit.",
                     confirmLabel = "Change limit",
                     cancelLabel = "Keep limit",
                     onConfirm = { showConfirmUndoLimit = false; onChangeUndoLimit() },

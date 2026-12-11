@@ -3,6 +3,7 @@ package com.micro.gameportal
 import android.provider.Settings
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -109,18 +110,24 @@ object Motion {
     fun mediumMs() = durationMillis(GameThemeSpec.DURATION_MEDIUM)
     fun slowMs() = durationMillis(GameThemeSpec.DURATION_SLOW)
 
-    fun <T> popSpring() = spring<T>(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMedium,
-        visibilityThreshold = null,
-    )
+    /** Non-bouncy spring when motion is allowed; an instant snap when the user
+     *  removed system animations (a spring has no duration to zero out). */
+    fun <T> popSpring(): FiniteAnimationSpec<T> =
+        if (reduceMotion) tween(durationMillis = 0)
+        else spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+            visibilityThreshold = null,
+        )
 
-    /** Non-bouncy spring for tile settle / disc landing. */
-    fun <T> settleSpring() = spring<T>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessLow,
-        visibilityThreshold = null,
-    )
+    /** Non-bouncy spring for tile settle / disc landing; instant when reduced. */
+    fun <T> settleSpring(): FiniteAnimationSpec<T> =
+        if (reduceMotion) tween(durationMillis = 0)
+        else spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow,
+            visibilityThreshold = null,
+        )
 
     /** Easing used for disc falls / gravity-like moves. */
     val gravity: Easing = FastOutSlowInEasing

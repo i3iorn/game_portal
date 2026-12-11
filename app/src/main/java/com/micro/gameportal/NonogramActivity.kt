@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -235,12 +237,14 @@ private fun NonogramScreen(
     }
 
     fun onCellTap(index: Int) {
+        if (holder.game.isSolved) return
         firstInput()
         if (!holder.tap(index)) return
         if (holder.game.isSolved) onSolved()
     }
 
     fun onCellMark(index: Int) {
+        if (holder.game.isSolved) return
         firstInput()
         holder.mark(index)
     }
@@ -422,6 +426,11 @@ private fun NonogramBoard(
                                     filled = filled,
                                     marked = marked,
                                     palette = palette,
+                                    description = when {
+                                        filled -> "Filled cell, row ${row + 1}, column ${col + 1}"
+                                        marked -> "Marked X, row ${row + 1}, column ${col + 1}"
+                                        else -> "Empty cell, row ${row + 1}, column ${col + 1}"
+                                    },
                                     onClick = { onCellTap(index) },
                                     onLongClick = { onCellMark(index) },
                                     modifier = Modifier
@@ -461,6 +470,7 @@ private fun NonogramCell(
     filled: Boolean,
     marked: Boolean,
     palette: Palette,
+    description: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -491,6 +501,7 @@ private fun NonogramCell(
                 if (filled) Color(palette.primary) else palette.boardEmptyColor(),
                 RoundedCornerShape(4.dp),
             )
+            .semantics { contentDescription = description }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {

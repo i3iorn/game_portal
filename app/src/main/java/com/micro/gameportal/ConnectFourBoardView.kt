@@ -46,7 +46,9 @@ class ConnectFourBoardView(context: Context, attrs: AttributeSet? = null) : View
         fallingIndex = index
         fallProgress = 0f
         fallAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = GameThemeSpec.DURATION_DISC_FALL.toLong()
+            // Respect the system "remove animations" setting: jump to the
+            // landed position instead of animating the fall.
+            duration = Motion.durationMillis(GameThemeSpec.DURATION_DISC_FALL).toLong()
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener {
                 fallProgress = it.animatedValue as Float

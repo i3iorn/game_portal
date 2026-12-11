@@ -36,11 +36,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -85,7 +88,9 @@ class LightsOutActivity : ComponentActivity() {
                         holder = holder,
                         palette = palette,
                         showHint = !settings.hintSeen("lights"),
-                        bestText = bestText(holder.game.size, scores),
+                        // Provider: recomputed on recomposition so a new best
+                        // shows immediately instead of next launch.
+                        bestText = { bestText(holder.game.size, scores) },
                         onBack = { Ui.back(this) },
                         onHelp = { GameHelp.show(this, "lights") },
                         onCellTap = ::onCellTap,
@@ -163,18 +168,25 @@ private fun LightsOutScreen(
     holder: LightsOutHolder,
     palette: Palette,
     showHint: Boolean,
-    bestText: String,
+    bestText: () -> String,
     onBack: () -> Unit,
     onHelp: () -> Unit,
     onCellTap: (Int) -> Unit,
     onResize: (Int) -> Unit,
     onNewGame: () -> Unit,
 ) {
-    var hintVisible by mutableStateOf(showHint)
-    var showConfirmNewGame by mutableStateOf(false)
-    var showConfirmResize by mutableStateOf(false)
-    val status = if (holder.game.isSolved) "Solved in ${holder.game.moves} moves!$bestText"
-    else "${holder.game.moves} moves — turn all lights off$bestText"
+    // remembered: plain `by mutableStateOf` here recreated the state on every
+    // recomposition, so the hint never hid and the confirm dialogs never showed.
+    var hintVisible by remember { mutableStateOf(showHint) }
+    var showConfirmNewGame by remember { mutableStateOf(false) }
+    var showConfirmResize by remember { mutableStateOf(false) }
+    // Subscribe this scope to moves so bestText() below is re-read after a
+    // tap (the cells subscribe their own scope via the version param).
+    @Suppress("UNUSED_EXPRESSION")
+    holder.version
+    val best = bestText()
+    val status = if (holder.game.isSolved) "Solved in ${holder.game.moves} moves!$best"
+    else "${holder.game.moves} moves — turn all lights off$best"
 
 
     Column(
@@ -220,6 +232,7 @@ private fun LightsOutScreen(
                                     toggled = index in holder.game.lastToggled,
                                     version = holder.version,
                                     palette = palette,
+                                    description = "${if (holder.game.lights[index]) "Light on" else "Light off"}, row ${row + 1}, column ${col + 1}",
                                     onClick = {
                                         hintVisible = false
                                         onCellTap(index)
@@ -282,6 +295,7 @@ private fun LightCell(
     toggled: Boolean,
     version: Int,
     palette: Palette,
+    description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -303,6 +317,7 @@ private fun LightCell(
                 if (lit) Color(palette.accent) else palette.boardEmptyColor(),
                 RoundedCornerShape(GameThemeSpec.radiusButton),
             )
+            .semantics { contentDescription = description }
             .clickable { onClick() },
     ) {
         if (glow.value > 0f) {

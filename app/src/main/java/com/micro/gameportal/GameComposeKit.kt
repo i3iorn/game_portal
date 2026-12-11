@@ -15,6 +15,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -44,7 +47,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlin.math.pow
 
 /** Shared Compose components for game screens.
 
@@ -68,34 +73,46 @@ fun GameButton(
     modifier: Modifier = Modifier,
     size: GameButtonSize = GameButtonSize.MEDIUM,
     quiet: Boolean = false,
+    enabled: Boolean = true,
     colors: ButtonColors? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) GameThemeSpec.PRESS_SCALE else 1f,
+        targetValue = if (enabled && pressed) GameThemeSpec.PRESS_SCALE else 1f,
         animationSpec = Motion.fast(),
         label = "pressScale",
     )
+    val resolvedColors = when {
+        !enabled -> ButtonDefaults.buttonColors(
+            containerColor = Color(palette.surfaceDim),
+            contentColor = Color(palette.textDim).copy(alpha = 0.45f),
+            disabledContainerColor = Color(palette.surfaceDim),
+            disabledContentColor = Color(palette.textDim).copy(alpha = 0.45f),
+        )
+        colors != null -> colors
+        quiet -> quietGameButtonColors(palette)
+        else -> gameButtonColors(palette)
+    }
     Button(
         onClick = onClick,
+        enabled = enabled,
         interactionSource = interaction,
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            // Primary actions get a subtle lift; quiet buttons stay flat.
+            // Primary actions get a subtle lift; quiet/disabled buttons stay flat.
             .then(
-                if (quiet || colors != null) Modifier
+                if (!enabled || quiet || colors != null) Modifier
                 else Modifier.shadow(2.dp, RoundedCornerShape(GameThemeSpec.radiusButton))
             )
             .widthIn(min = size.minWidthDp.dp)
             // heightIn (not height) so 130% font scaling never clips the label.
             .heightIn(min = size.heightDp.dp),
         shape = RoundedCornerShape(GameThemeSpec.radiusButton),
-        colors = colors
-            ?: if (quiet) quietGameButtonColors(palette) else gameButtonColors(palette),
+        colors = resolvedColors,
         contentPadding = PaddingValues(horizontal = GameThemeSpec.buttonPaddingHorizontal),
     ) {
         Text(
@@ -106,10 +123,36 @@ fun GameButton(
     }
 }
 
+/** WCAG relative luminance of a [Color] (sRGB components linearized). */
+internal fun relativeLuminance(color: Color): Float {
+    fun linearize(c: Float): Float = if (c <= 0.03928f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+    return 0.2126f * linearize(color.red) + 0.7152f * linearize(color.green) + 0.0722f * linearize(color.blue)
+}
+
+/** WCAG contrast ratio between [a] and [b], in 1..21. */
+internal fun contrastRatio(a: Color, b: Color): Float {
+    val l1 = relativeLuminance(a)
+    val l2 = relativeLuminance(b)
+    return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+}
+
+/**
+ * Readable content color on [background]: white or near-black ink, whichever
+ * contrasts more. Primary buttons pair `palette.primary` (a mid tone) with a
+ * label — `palette.text` only reaches ~2.8–3.7:1 on the preset primaries,
+ * while the better of white/ink clears 4:1 on every preset. This also matches
+ * the View-side `Ui.button` choice, so Compose and dialog buttons agree.
+ */
+fun contrastingContentColor(background: Color): Color {
+    val white = Color.White
+    val ink = Color(0xFF1E1710)
+    return if (contrastRatio(white, background) >= contrastRatio(ink, background)) white else ink
+}
+
 @Composable
 fun gameButtonColors(palette: Palette) = ButtonDefaults.buttonColors(
     containerColor = Color(palette.primary),
-    contentColor = Color(palette.text),
+    contentColor = contrastingContentColor(Color(palette.primary)),
 )
 
 /** Empty board cells: surface lifted toward white so cells read against the card. */
@@ -139,9 +182,11 @@ fun DismissOnBack(enabled: Boolean, onDismiss: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onDismiss)
 }
 
-/** Shared scrim + spring card entrance used by dialogs, overlays and sheets. */
+/** Shared scrim + spring card entrance used by dialogs, overlays and sheets.
+ *  When [onDismiss] is given, tapping the scrim outside the card dismisses;
+ *  taps on the card itself are consumed so they never dismiss accidentally. */
 @Composable
-fun ModalScrim(visible: Boolean, content: @Composable () -> Unit) {
+fun ModalScrim(visible: Boolean, onDismiss: (() -> Unit)? = null, content: @Composable () -> Unit) {
     // Start hidden so the first composition plays the entrance instead of
     // snapping straight to the visible state.
     val scrimState = remember { MutableTransitionState(false) }
@@ -153,10 +198,21 @@ fun ModalScrim(visible: Boolean, content: @Composable () -> Unit) {
         enter = fadeIn(Motion.medium()),
         exit = fadeOut(Motion.fast()),
     ) {
+        val scrimInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(GameThemeSpec.SCRAMBLE_SCRIM_ALPHA)),
+                .background(Color(GameThemeSpec.SCRAMBLE_SCRIM_ALPHA))
+                .then(
+                    if (onDismiss != null) {
+                        Modifier.clickable(
+                            interactionSource = scrimInteraction,
+                            indication = null,
+                        ) { onDismiss() }
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedVisibility(
@@ -169,7 +225,16 @@ fun ModalScrim(visible: Boolean, content: @Composable () -> Unit) {
                 },
                 exit = scaleOut(targetScale = 0.9f, animationSpec = Motion.fast()),
             ) {
-                content()
+                // Swallow taps on the card so they don't fall through to the scrim.
+                val cardInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier.clickable(
+                        interactionSource = cardInteraction,
+                        indication = null,
+                    ) {},
+                ) {
+                    content()
+                }
             }
         }
     }
@@ -181,6 +246,9 @@ fun ModalCard(palette: Palette, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .padding(GameThemeSpec.spaceXl)
+            // Cards hug their content on phones but never stretch edge-to-edge
+            // on tablets/foldables.
+            .widthIn(max = GameThemeSpec.boardMaxWidth)
             .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusSheet))
             .padding(GameThemeSpec.spaceXl),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -189,6 +257,7 @@ fun ModalCard(palette: Palette, content: @Composable () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -200,7 +269,7 @@ fun ConfirmDialog(
     palette: Palette,
 ) {
     BackHandler(onBack = onCancel)
-    ModalScrim(visible = true) {
+    ModalScrim(visible = true, onDismiss = onCancel) {
         ModalCard(palette) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = Color(palette.text))
             Text(
@@ -209,12 +278,15 @@ fun ConfirmDialog(
                 color = Color(palette.textDim),
                 modifier = Modifier.padding(vertical = GameThemeSpec.spaceMd),
             )
-            Row(
+            // FlowRow: on narrow screens / 130% fonts the actions stack
+            // vertically instead of overflowing the card.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(
                     GameThemeSpec.spaceMd,
                     Alignment.CenterHorizontally,
                 ),
+                verticalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceSm),
             ) {
                 GameButton(
                     cancelLabel,
@@ -245,6 +317,7 @@ fun GameTopBar(
         Box(
             modifier = Modifier
                 .size(48.dp)
+                .clip(RoundedCornerShape(GameThemeSpec.radiusButton))
                 .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusButton))
                 .semantics { contentDescription = "Back" }
                 .clickable { onBack() },
@@ -269,6 +342,7 @@ fun GameTopBar(
             Box(
                 modifier = Modifier
                     .size(48.dp)
+                    .clip(RoundedCornerShape(GameThemeSpec.radiusButton))
                     .background(Color(palette.surface), RoundedCornerShape(GameThemeSpec.radiusButton))
                     .semantics { contentDescription = "How to play" }
                     .clickable { onHelp() },
@@ -311,6 +385,7 @@ fun StatusLine(
             style = MaterialTheme.typography.bodyMedium,
             fontSize = GameThemeSpec.typeStatus,
             color = Color(palette.textDim),
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -326,6 +401,7 @@ fun HintLine(text: String, palette: Palette, modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameResultOverlay(
     title: String,
@@ -335,7 +411,7 @@ fun GameResultOverlay(
     onClose: (() -> Unit)? = null,
     won: Boolean = false,
 ) {
-    ModalScrim(visible = true) {
+    ModalScrim(visible = true, onDismiss = onClose) {
         Box(contentAlignment = Alignment.Center) {
             if (won) {
                 Confetti(palette = palette, modifier = Modifier.fillMaxSize())
@@ -348,7 +424,14 @@ fun GameResultOverlay(
                     color = Color(palette.textDim),
                     modifier = Modifier.padding(vertical = GameThemeSpec.spaceMd),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceSm)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        GameThemeSpec.spaceSm,
+                        Alignment.CenterHorizontally,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceSm),
+                ) {
                     GameButton("New game", palette, onNewGame)
                     if (onClose != null) {
                         GameButton("Close", palette, onClose, size = GameButtonSize.COMPACT, quiet = true)

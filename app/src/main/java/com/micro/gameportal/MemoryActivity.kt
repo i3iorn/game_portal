@@ -240,10 +240,9 @@ private fun MemoryScreen(
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
         if (hintVisible) {
-            Text(
+            HintLine(
                 "Flip two cards to find matching pairs",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(palette.textDim),
+                palette,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
         }
@@ -334,10 +333,10 @@ private fun MemoryCard(
                 if (rotation.value > 90f) Color(palette.primary) else palette.boardEmptyColor(),
                 RoundedCornerShape(GameThemeSpec.radiusButton),
             )
-            .clickable { onClick() }
             .semantics {
                 contentDescription = if (open) "Card showing $face" else "Face down card"
-            },
+            }
+            .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
         if (rotation.value > 90f) {
@@ -360,7 +359,11 @@ private fun PairsLeftDots(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.padding(bottom = GameThemeSpec.spaceSm),
+        modifier = modifier
+            .padding(bottom = GameThemeSpec.spaceSm)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$remaining of $total pairs left"
+            },
         horizontalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceXs),
     ) {
         repeat(total) { i ->

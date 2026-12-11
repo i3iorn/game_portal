@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -32,6 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 /** Settings grouped into Appearance, Feedback and Data sections. */
@@ -158,7 +162,12 @@ private fun ThemeRow(
         )
         Row(
             modifier = Modifier
+                .heightIn(min = 48.dp)
                 .background(Color(palette.surfaceDim), RoundedCornerShape(GameThemeSpec.radiusButton))
+                .semantics {
+                    contentDescription = "Color theme"
+                    stateDescription = if (dynamic) "$value, system colors on" else "$value. Tap to change"
+                }
                 .clickable(enabled = !dynamic) { onCycle() }
                 .padding(horizontal = GameThemeSpec.spaceMd, vertical = GameThemeSpec.spaceSm),
             verticalAlignment = Alignment.CenterVertically,
@@ -209,10 +218,15 @@ private fun OptionRow(label: String, value: String, palette: Palette, onCycle: (
             style = MaterialTheme.typography.bodyMedium,
             color = Color(palette.textDim),
             modifier = Modifier
+                .heightIn(min = 48.dp)
                 .background(
                     Color(palette.surfaceDim),
                     RoundedCornerShape(GameThemeSpec.radiusButton),
                 )
+                .semantics {
+                    contentDescription = label
+                    stateDescription = value
+                }
                 .clickable { onCycle() }
                 .padding(horizontal = GameThemeSpec.spaceLg, vertical = GameThemeSpec.spaceMd),
         )

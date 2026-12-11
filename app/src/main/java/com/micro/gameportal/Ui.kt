@@ -96,14 +96,13 @@ object Ui {
     fun setupEnter(activity: Activity) {
         Motion.init(activity)
         val palette = theme(activity)
-        val decor = activity.window.decorView
-        var flags = decor.systemUiVisibility
-        if (palette.isLight) {
-            flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        } else {
-            flags = flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        // WindowInsetsControllerCompat is the supported API on edge-to-edge
+        // Android (the legacy SYSTEM_UI_FLAG_LIGHT_STATUS_BAR is ignored on
+        // recent versions); it falls back to the flags below API 30.
+        androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = palette.isLight
+            isAppearanceLightNavigationBars = palette.isLight
         }
-        decor.systemUiVisibility = flags
         activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 

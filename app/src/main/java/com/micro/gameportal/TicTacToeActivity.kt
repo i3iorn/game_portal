@@ -72,6 +72,7 @@ class TicTacToeActivity : ComponentActivity() {
 
     private val aiHandler = Handler(Looper.getMainLooper())
     private var pendingAi: Runnable? = null
+    private var endRecorded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,7 +114,10 @@ class TicTacToeActivity : ComponentActivity() {
                             palette = palette,
                             onNewGame = ::onNewGame,
                             onClose = { showOverlay = false },
-                            won = holder.game.winner != TicTacToeGame.EMPTY,
+                            // Confetti only when the human (X) won, or any win in 2-player mode.
+                            won = holder.game.winner == TicTacToeGame.X ||
+                                (holder.game.winner != TicTacToeGame.EMPTY &&
+                                    mode == TicTacToeAi.Difficulty.HUMAN),
                         )
                     }
                 }
@@ -149,25 +153,23 @@ class TicTacToeActivity : ComponentActivity() {
         val cells = saved?.getIntArray(STATE_CELLS)
         if (cells != null) {
             holder.restore(cells, saved.getInt(STATE_CURRENT))
+            // A finished board restored from instance state was already
+            // recorded by the previous instance; don't count it again.
+            if (holder.game.winner != TicTacToeGame.EMPTY || holder.game.isFull) endRecorded = true
         }
         scheduleAiMove()
         checkGameEnd()
     }
 
+    /** Applies the opponent switch. The screen already asked for confirmation
+     *  via its Compose dialog, so this must not show a second dialog. */
     private fun cycleOpponent() {
         val next = TicTacToeAi.Difficulty.entries[(mode.ordinal + 1) % TicTacToeAi.Difficulty.entries.size]
-        ConfirmDialog.show(
-            this,
-            "Switch opponent?",
-            "The current game will reset to ${next.name.lowercase()}.",
-            confirmLabel = "Switch",
-            cancelLabel = "Cancel",
-        ) {
-            mode = next
-            settings.ticTacToeOpponent = next.ordinal
-            holder.reset()
-            scheduleAiMove()
-        }
+        mode = next
+        settings.ticTacToeOpponent = next.ordinal
+        endRecorded = false
+        holder.reset()
+        scheduleAiMove()
     }
 
     private fun modeLabel(): String = when (mode) {
@@ -187,6 +189,7 @@ class TicTacToeActivity : ComponentActivity() {
     }
 
     private fun onNewGame() {
+        endRecorded = false
         holder.reset()
         scheduleAiMove()
         showOverlay = false
@@ -213,11 +216,22 @@ class TicTacToeActivity : ComponentActivity() {
         aiHandler.postDelayed(runnable, AI_DELAY_MS)
     }
 
-    /** Fires end-of-game feedback, stats and the result overlay once the game is over. */
+    /** Fires end-of-game feedback, stats and the result overlay once per finished
+     *  game. Restoring a finished board (rotation/process death) re-shows the
+     *  overlay without recording the result or replaying the sound again. */
     private fun checkGameEnd() {
         if (holder.game.winner == TicTacToeGame.EMPTY && !holder.game.isFull) return
-        Feedback.play(this, Feedback.Sound.SUCCESS)
-        GameStats.recordEnd(this, "ttt", won = holder.game.winner == TicTacToeGame.X)
+        if (!endRecorded) {
+            endRecorded = true
+            when {
+                holder.game.winner == TicTacToeGame.EMPTY ->
+                    Feedback.play(this, Feedback.Sound.TICK) // draw: no fanfare
+                mode == TicTacToeAi.Difficulty.HUMAN || holder.game.winner == TicTacToeGame.X ->
+                    Feedback.play(this, Feedback.Sound.SUCCESS)
+                else -> Feedback.play(this, Feedback.Sound.ERROR) // AI (O) beat the human
+            }
+            GameStats.recordEnd(this, "ttt", won = holder.game.winner == TicTacToeGame.X)
+        }
         showOverlay = true
     }
 }
@@ -290,6 +304,7 @@ private fun TicTacToeScreen(
                 },
                 update = { board ->
                     board.game = holder.game
+                    board.contentDescription = "Tic-tac-toe board. $status"
                     board.invalidate()
                 },
                 modifier = Modifier
