@@ -76,6 +76,12 @@ class NonogramHolder(initial: NonogramGame) {
         version++
     }
 
+    /** Replaces the game with a fresh puzzle of a new size. */
+    fun resize(size: Int) {
+        game = NonogramGame(size)
+        version++
+    }
+
     fun restore(solution: BooleanArray, filled: BooleanArray, marked: BooleanArray) {
         game.restore(solution, filled, marked)
         version++
@@ -86,7 +92,6 @@ class NonogramActivity : ComponentActivity() {
 
     private lateinit var holder: NonogramHolder
     private val settings by lazy { GameSettings(this) }
-    private var autosaveDisabled = false
     private var showOverlay by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -145,10 +150,7 @@ class NonogramActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (autosaveDisabled) {
-            Autosave.clear(this, "nonogram")
-            autosaveDisabled = false
-        } else if (holder.game.isSolved) {
+        if (holder.game.isSolved) {
             Autosave.clear(this, "nonogram")
         } else {
             Autosave.prefs(this, "nonogram").edit()
@@ -191,6 +193,9 @@ class NonogramActivity : ComponentActivity() {
     }
 
     private fun restoreFor(size: Int, solution: String, filled: String, marked: String) {
+        // The holder's game size comes from settings; a saved puzzle of a
+        // different size must start fresh, not crash NonogramGame.restore.
+        if (size != holder.game.size) return
         if (solution.length != size * size) return
         holder.restore(
             NonogramGame.decode(solution),
@@ -199,12 +204,15 @@ class NonogramActivity : ComponentActivity() {
         )
     }
 
+    /** Resizes in place: recreate() would restore the old-size puzzle from
+     *  the bundle into the new-size game and crash. */
     private fun onChangeSize() {
         val sizes = GameSettings.NONOGRAM_SIZES
-        settings.nonogramSize =
-            sizes[(sizes.indexOf(settings.nonogramSize).coerceAtLeast(0) + 1) % sizes.size]
-        autosaveDisabled = true
-        recreate()
+        val next = sizes[(sizes.indexOf(settings.nonogramSize).coerceAtLeast(0) + 1) % sizes.size]
+        settings.nonogramSize = next
+        Autosave.clear(this, "nonogram")
+        holder.resize(next)
+        showOverlay = false
     }
 }
 

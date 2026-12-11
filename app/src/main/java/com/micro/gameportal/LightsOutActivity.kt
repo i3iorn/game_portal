@@ -118,12 +118,32 @@ class LightsOutActivity : ComponentActivity() {
     private fun restoreSavedOrAutosave(saved: Bundle?) {
         val lights = saved?.getBooleanArray("lights")
         when {
-            lights != null -> holder.restore(lights, saved.getInt("moves"))
+            // Size guard: bundle/autosave lights must match current size.
+            lights != null && lights.size == holder.game.lights.size ->
+                holder.restore(lights, saved.getInt("moves"))
             Autosave.exists(this, "lights", "lights") -> {
                 val autosave = Autosave.prefs(this, "lights")
-                val autosavedLights = autosave.getString("lights", "")!!.map { it == '1' }.toBooleanArray()
-                holder.restore(autosavedLights, autosave.getInt("moves", 0))
+                val autosavedLights = autosave.getString("lights", "")
+                    ?.map { it == '1' }?.toBooleanArray()
+                if (autosavedLights != null && autosavedLights.size == holder.game.lights.size) {
+                    holder.restore(autosavedLights, autosave.getInt("moves", 0))
+                } else {
+                    Autosave.clear(this, "lights")
+                }
             }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (holder.game.isSolved) {
+            Autosave.clear(this, "lights")
+        } else {
+            Autosave.prefs(this, "lights").edit()
+                .putInt("size", holder.game.size)
+                .putString("lights", holder.game.lights.joinToString("") { if (it) "1" else "0" })
+                .putInt("moves", holder.game.moves)
+                .apply()
         }
     }
 
@@ -141,12 +161,6 @@ class LightsOutActivity : ComponentActivity() {
             GameStats.recordEnd(this, "lights", won = true)
             Autosave.clear(this, "lights")
             showOverlay = true
-        } else {
-            Autosave.prefs(this, "lights").edit()
-                .putInt("size", holder.game.size)
-                .putString("lights", holder.game.lights.joinToString("") { if (it) "1" else "0" })
-                .putInt("moves", holder.game.moves)
-                .apply()
         }
     }
 

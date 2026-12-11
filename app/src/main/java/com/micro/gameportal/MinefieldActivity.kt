@@ -118,8 +118,8 @@ class MinefieldActivity : ComponentActivity() {
                         },
                         onChangeField = { newPreset ->
                             settings.minesweeperPreset = newPreset
-                            autosaveDisabled = true
                             val (r, c, m) = presetFields(newPreset)
+                            Autosave.clear(this, "mines")
                             holder.replaceWith(Minefield(rows = r, cols = c, mineCount = m))
                             this@MinefieldActivity.preset = newPreset
                             elapsedBaseMs = 0
@@ -147,7 +147,6 @@ class MinefieldActivity : ComponentActivity() {
 
     private var preset by mutableIntStateOf(0)
     private var hintConsumed by mutableStateOf(false)
-    private var autosaveDisabled = false
     // Compose state: the flag-mode/field labels are read during composition,
     // so plain vars here would leave the buttons showing stale values.
     private var flagMode by mutableStateOf(false)
@@ -175,7 +174,9 @@ class MinefieldActivity : ComponentActivity() {
     private fun restoreSavedOrAutosave(saved: Bundle?) {
         val mines = saved?.getBooleanArray("mines")
         when {
-            mines != null -> holder.restore(
+            // Size guard: bundle mines must match the field we just created
+            // from the current preset; otherwise start fresh.
+            mines != null && mines.size == holder.field.cells -> holder.restore(
                 mines,
                 saved.getIntArray("states")!!,
                 saved.getBoolean("planted"),
@@ -183,11 +184,48 @@ class MinefieldActivity : ComponentActivity() {
             )
             Autosave.exists(this, "mines", "states") -> {
                 val autosave = Autosave.prefs(this, "mines")
-                val autosavedMines = autosave.getString("mines", "")!!.map { it == '1' }.toBooleanArray()
-                val states = autosave.getString("states", "")!!.split(",").map { it.toInt() }.toIntArray()
-                holder.restore(autosavedMines, states, planted = true, hitMine = autosave.getBoolean("hit", false))
-                elapsedBaseMs = autosave.getLong("elapsed", 0L)
+                // Parse safely; any corruption clears the autosave.
+                val autosavedMines = autosave.getString("mines", "")
+                    ?.map { it == '1' }?.toBooleanArray()
+                val states = autosave.getString("states", "")
+                    ?.split(",")?.mapNotNull { it.toIntOrNull() }?.toIntArray()
+                val expectedCells = holder.field.cells
+                if (autosavedMines != null && states != null
+                    && autosavedMines.size == expectedCells
+                    && states.size == expectedCells
+                    && autosave.getInt("rows", 0) == holder.field.rows
+                    && autosave.getInt("cols", 0) == holder.field.cols
+                    && autosave.getInt("mineCount", 0) == holder.field.mineCount) {
+                    holder.restore(
+                        autosavedMines,
+                        states,
+                        planted = true,
+                        hitMine = autosave.getBoolean("hit", false),
+                    )
+                    elapsedBaseMs = autosave.getLong("elapsed", 0L)
+                } else {
+                    Autosave.clear(this, "mines")
+                }
             }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (holder.field.isOver) {
+            Autosave.clear(this, "mines")
+        } else {
+            Autosave.prefs(this, "mines").edit()
+                .putInt("preset", preset)
+                .putInt("rows", holder.field.rows)
+                .putInt("cols", holder.field.cols)
+                .putInt("mineCount", holder.field.mineCount)
+                .putString("mines", holder.field.mines.joinToString("") { if (it) "1" else "0" })
+                .putString("states", holder.field.states.joinToString(","))
+                .putBoolean("planted", holder.field.planted)
+                .putBoolean("hit", holder.field.hitMine)
+                .putLong("elapsed", elapsedMs())
+                .apply()
         }
     }
 

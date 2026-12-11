@@ -66,6 +66,13 @@ class SlidingPuzzleHolder(initial: SlidingPuzzleGame) {
 
     fun newGame() { game.newGame(); version++ }
     fun restart() { game.restart(); version++ }
+
+    /** Replaces the game with a fresh puzzle of a new size. */
+    fun resize(size: Int) {
+        game = SlidingPuzzleGame(size = size)
+        version++
+    }
+
     fun restore(board: IntArray, moves: Int, initial: IntArray? = null) {
         game.restore(board, moves, initial)
         version++
@@ -90,7 +97,6 @@ class SlidingPuzzleActivity : ComponentActivity() {
     private var solvedElapsedMs = -1L
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
-    private var autosaveDisabled = false
     private val scores by lazy { ScoreStore(this, "sliding_puzzle") }
     private val settings by lazy { GameSettings(this) }
 
@@ -181,10 +187,7 @@ class SlidingPuzzleActivity : ComponentActivity() {
         elapsedBaseMs = elapsedMs()
         running = false
         handler.removeCallbacks(tick)
-        if (autosaveDisabled) {
-            Autosave.clear(this, "puzzle")
-            autosaveDisabled = false
-        } else if (!holder.game.isSolved) {
+        if (!holder.game.isSolved) {
             Autosave.prefs(this, "puzzle").edit()
                 .putInt("size", holder.game.size)
                 .putString("board", holder.game.board.joinToString(","))
@@ -199,7 +202,10 @@ class SlidingPuzzleActivity : ComponentActivity() {
 
     private fun restoreOrStart(saved: Bundle?) {
         val board = saved?.getIntArray(STATE_BOARD)
-        if (board != null && !saved.getBoolean(STATE_SOLVED)) {
+        // Size guards: a board saved under a different size setting must start
+        // fresh instead of crashing in SlidingPuzzleGame.restore's require;
+        // autosave parsing must also survive corrupt/empty strings.
+        if (board != null && board.size == holder.game.board.size && !saved.getBoolean(STATE_SOLVED)) {
             holder.restore(board, saved.getInt(STATE_MOVES), saved.getIntArray(STATE_INITIAL))
             elapsedBaseMs = saved.getLong(STATE_ELAPSED)
             solvedElapsedMs = -1L
@@ -207,13 +213,15 @@ class SlidingPuzzleActivity : ComponentActivity() {
             val autosave = Autosave.prefs(this, "puzzle")
             val initial = autosave.getString("initial", null)
                 ?.split(",")?.mapNotNull { it.toIntOrNull() }?.toIntArray()
-            holder.restore(
-                autosave.getString("board", "")!!.split(",").map { it.toInt() }.toIntArray(),
-                autosave.getInt("moves", 0),
-                initial,
-            )
-            elapsedBaseMs = autosave.getLong("elapsed", 0L)
-            solvedElapsedMs = -1L
+            val autosavedBoard = autosave.getString("board", "")
+                ?.split(",")?.mapNotNull { it.toIntOrNull() }?.toIntArray()
+            if (autosavedBoard != null && autosavedBoard.size == holder.game.board.size) {
+                holder.restore(autosavedBoard, autosave.getInt("moves", 0), initial)
+                elapsedBaseMs = autosave.getLong("elapsed", 0L)
+                solvedElapsedMs = -1L
+            } else {
+                Autosave.clear(this, "puzzle")
+            }
         }
     }
 
@@ -236,10 +244,18 @@ class SlidingPuzzleActivity : ComponentActivity() {
         return moved
     }
 
+    /** Resizes in place: recreate() restored the old size from the
+     *  saved-instance-state bundle, so the change never took effect. */
     private fun onResize() {
-        GameSettings(this).puzzleSize = nextSize(GameSettings.PUZZLE_SIZES, holder.game.size)
-        autosaveDisabled = true
-        recreate()
+        val next = nextSize(GameSettings.PUZZLE_SIZES, holder.game.size)
+        settings.puzzleSize = next
+        Autosave.clear(this, "puzzle")
+        running = false
+        handler.removeCallbacks(tick)
+        elapsedBaseMs = 0
+        solvedElapsedMs = -1L
+        holder.resize(next)
+        showOverlay = false
     }
 
     /** Freezes the clock while a dialog covers the board. */

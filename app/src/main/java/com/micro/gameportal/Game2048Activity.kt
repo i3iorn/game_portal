@@ -67,6 +67,12 @@ class Game2048Holder(initial: Game2048) {
 
     fun setUndoLimit(limit: Int) { game.setUndoLimit(limit); undoLimit = limit; version++ }
 
+    /** Replaces the game with a fresh board of a new size, keeping the undo limit. */
+    fun resize(size: Int) {
+        game = Game2048(size = size).also { it.setUndoLimit(undoLimit) }
+        version++
+    }
+
     fun restore(board: IntArray, score: Int, status: Int, winAnnounced: Boolean) {
         game.restore(board, score, status, winAnnounced)
         version++
@@ -85,7 +91,6 @@ class Game2048Activity : ComponentActivity() {
     private val scores by lazy { ScoreStore(this, "game2048") }
     private val settings by lazy { GameSettings(this) }
     private var winShown = false
-    private var autosaveDisabled = false
     private var showOverlay by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,7 +116,6 @@ class Game2048Activity : ComponentActivity() {
                         onNewGame = ::onNewGame,
                         onResizeBoard = ::onChangeBoardSize,
                         onChangeUndoLimit = ::onChangeUndoLimit,
-                        undoLimit = holder.undoLimit,
                         onBack = { Ui.back(this) },
                         onHelp = { GameHelp.show(this, "2048") },
                     )
@@ -149,10 +153,7 @@ class Game2048Activity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (autosaveDisabled) {
-            Autosave.clear(this, "2048")
-            autosaveDisabled = false
-        } else if (holder.game.isOver) {
+        if (holder.game.isOver) {
             Autosave.clear(this, "2048")
         } else {
             Autosave.prefs(this, "2048").edit()
@@ -174,20 +175,28 @@ class Game2048Activity : ComponentActivity() {
     private fun restoreOrStart(saved: Bundle?) {
         val board = saved?.getIntArray(STATE_BOARD)
         when {
-            board != null -> {
+            // Size guard: a board saved under a different board-size setting
+            // (older autosave, settings changed elsewhere) must start fresh
+            // instead of crashing in Game2048.restore's require.
+            board != null && board.size == holder.game.cellCount -> {
                 holder.restore(board, saved.getInt(STATE_SCORE), saved.getInt(STATE_STATUS), board.any { it >= Game2048.WIN_TILE })
                 if (holder.game.status == Game2048.WIN) winShown = true
             }
             Autosave.exists(this, "2048", "board") -> {
                 val autosave = Autosave.prefs(this, "2048")
-                val autosavedBoard = autosave.getString("board", "")!!.split(",").map { it.toInt() }.toIntArray()
-                holder.restore(
-                    autosavedBoard,
-                    autosave.getInt("score", 0),
-                    autosave.getInt("status", 0),
-                    autosavedBoard.any { it >= Game2048.WIN_TILE },
-                )
-                winShown = holder.game.status == Game2048.WIN
+                val autosavedBoard = autosave.getString("board", "")
+                    ?.split(",")?.mapNotNull { it.toIntOrNull() }?.toIntArray()
+                if (autosavedBoard != null && autosavedBoard.size == holder.game.cellCount) {
+                    holder.restore(
+                        autosavedBoard,
+                        autosave.getInt("score", 0),
+                        autosave.getInt("status", 0),
+                        autosavedBoard.any { it >= Game2048.WIN_TILE },
+                    )
+                    winShown = holder.game.status == Game2048.WIN
+                } else {
+                    Autosave.clear(this, "2048")
+                }
             }
         }
     }
@@ -232,12 +241,16 @@ class Game2048Activity : ComponentActivity() {
         }
     }
 
+    /** Resizes in place: recreate() would restore the old-size board from the
+     *  saved-instance-state bundle into the new-size game and crash. */
     private fun onChangeBoardSize() {
         val options = listOf(4, 5)
-        settings.boardSize2048 =
-            options[(options.indexOf(settings.boardSize2048).coerceAtLeast(0) + 1) % options.size]
-        autosaveDisabled = true
-        recreate()
+        val next = options[(options.indexOf(holder.game.size).coerceAtLeast(0) + 1) % options.size]
+        settings.boardSize2048 = next
+        Autosave.clear(this, "2048")
+        holder.resize(next)
+        winShown = false
+        showOverlay = false
     }
 
     private fun onChangeUndoLimit() {
@@ -270,7 +283,6 @@ private fun Game2048Screen(
     onNewGame: () -> Unit,
     onResizeBoard: () -> Unit,
     onChangeUndoLimit: () -> Unit,
-    undoLimit: Int,
     onBack: () -> Unit,
     onHelp: () -> Unit,
 ) {
@@ -281,6 +293,9 @@ private fun Game2048Screen(
     // Subscribe to holder mutations so board moves recompose.
     val version = holder.version
     val game = holder.game
+    // Read here, not via a parent-passed param: holder.undoLimit is a plain
+    // var, so a passed value would go stale until the activity recomposes.
+    val undoLimit = holder.undoLimit
     val best = bestScore()
 
     fun swipe(direction: Game2048.Direction) {
