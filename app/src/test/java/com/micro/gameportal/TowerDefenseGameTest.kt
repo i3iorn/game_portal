@@ -247,6 +247,22 @@ class TowerDefenseGameTest {
     }
 
     @Test
+    fun `render interpolation sits between the last two ticks`() {
+        val g = TowerDefenseGame()
+        assertTrue(g.startWave())
+        repeat(12) { g.tick() } // spawn at tick 9, three walk ticks since
+        val e = g.enemies.first()
+        // Each tick advances exactly one speed step; prev trails by one step.
+        assertEquals(0.07f, e.progress - e.prevProgress, 1e-4f)
+        val prev = g.enemyRenderPosition(e, 0f).first
+        val mid = g.enemyRenderPosition(e, 0.5f).first
+        val now = g.enemyRenderPosition(e, 1f).first
+        assertTrue(prev < mid && mid < now)
+        assertEquals(g.enemyPosition(e).first, now, 1e-5f)
+        assertEquals(prev + 0.035f, mid, 1e-4f)
+    }
+
+    @Test
     fun `restore rejects malformed saves`() {
         val g = TowerDefenseGame()
         listOf(

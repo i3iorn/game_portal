@@ -45,6 +45,9 @@ class TowerDefenseGame {
             internal set
         var progress = 0f
             internal set
+        /** [progress] at the previous tick; UI interpolates between the two. */
+        var prevProgress = 0f
+            internal set
         var slowTicks = 0
             internal set
     }
@@ -292,6 +295,7 @@ class TowerDefenseGame {
         // Enemies advance; anyone past the exit cell costs lives and leaves.
         val escaped = mutableListOf<Enemy>()
         for (enemy in enemyList) {
+            enemy.prevProgress = enemy.progress
             val speedFactor = if (enemy.slowTicks > 0) TOWERS[FROST].slowFactor else 1f
             enemy.progress += enemy.speed * speedFactor
             if (enemy.slowTicks > 0) enemy.slowTicks--
@@ -350,8 +354,18 @@ class TowerDefenseGame {
     }
 
     /** Float (col,row) of the enemy's current position, in cell units. */
-    fun enemyPosition(enemy: Enemy): Pair<Float, Float> {
-        val p = enemy.progress.coerceIn(0f, PATH_CELLS.lastIndex.toFloat())
+    fun enemyPosition(enemy: Enemy): Pair<Float, Float> =
+        positionAtProgress(enemy.progress)
+
+    /**
+     * Float (col,row) for smooth rendering: [alpha] in 0..1 interpolates
+     * between the enemy's position at the previous tick (0) and now (1).
+     */
+    fun enemyRenderPosition(enemy: Enemy, alpha: Float): Pair<Float, Float> =
+        positionAtProgress(enemy.prevProgress + (enemy.progress - enemy.prevProgress) * alpha)
+
+    private fun positionAtProgress(progress: Float): Pair<Float, Float> {
+        val p = progress.coerceIn(0f, PATH_CELLS.lastIndex.toFloat())
         val i = p.toInt()
         val f = p - i
         val a = PATH_CELLS[i]
@@ -456,6 +470,7 @@ class TowerDefenseGame {
                     .also {
                         it.hp = f[3].toInt()
                         it.progress = f[4].toInt() / 1000f
+                        it.prevProgress = it.progress
                         it.slowTicks = f[6].toInt()
                     },
             )

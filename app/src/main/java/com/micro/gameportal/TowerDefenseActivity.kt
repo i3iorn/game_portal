@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,13 @@ class TowerDefenseHolder(initial: TowerDefenseGame) {
     var running by mutableStateOf(true)
     var speed by mutableIntStateOf(1)
     var overlayHandled by mutableStateOf(false)
+
+    /**
+     * Fraction (0..1) of the way between the last two ticks, updated every
+     * frame. The board reads it in the draw phase so enemy positions animate
+     * at the display refresh rate instead of jumping once per tick.
+     */
+    var renderAlpha by mutableFloatStateOf(0f)
 
     fun tick() {
         if (!running || game.isOver) return
@@ -259,6 +267,9 @@ private fun TowerDefenseScreen(
                     steps++
                 }
                 if (acc > 2000L) acc = 0L
+                // Publish the leftover time so the board interpolates enemy
+                // positions every frame instead of stepping once per tick.
+                holder.renderAlpha = (acc.toFloat() / TICK_MS).coerceIn(0f, 1f)
             }
             if (holder.game.isOver && !holder.overlayHandled) onGameOver()
         }
@@ -358,10 +369,12 @@ private fun TowerDefenseScreen(
                             }
                         },
                 ) {
-                    // Draw-phase state read: subscribes this Canvas directly to
-                    // game ticks. Without it the draw block runs only on
-                    // recomposition, so enemies and shots never appeared.
+                    // Draw-phase state reads: subscribes this Canvas directly
+                    // to game ticks (version) and per-frame render time
+                    // (renderAlpha), so enemies and shots animate smoothly
+                    // instead of stepping once per 100ms tick.
                     @Suppress("UNUSED_EXPRESSION") holder.version
+                    @Suppress("UNUSED_EXPRESSION") holder.renderAlpha
                     drawBoard(holder, palette, sellCell)
                 }
             }
@@ -642,10 +655,10 @@ private fun DrawScope.drawBoard(
         drawCircle(tint.copy(alpha = shot.life / 2f), radius = cs * 0.09f, center = to)
     }
 
-    // Enemies with an hp ring; bosses draw larger. A dark outline keeps them
-    // readable on both the road and the grass.
+    // Enemies with an hp ring; bosses draw larger. Positions interpolate
+    // between the last two ticks so movement is smooth at the frame rate.
     game.enemies.forEach { enemy ->
-        val (col, row) = game.enemyPosition(enemy)
+        val (col, row) = game.enemyRenderPosition(enemy, holder.renderAlpha)
         val c = Offset((col + 0.5f) * cs, (row + 0.5f) * rs)
         val color = when (enemy.kind) {
             TowerDefenseGame.ENEMY_FAST -> ENEMY_FAST_COLOR
