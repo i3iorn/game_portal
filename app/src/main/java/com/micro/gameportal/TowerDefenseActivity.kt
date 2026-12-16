@@ -319,7 +319,8 @@ private fun TowerDefenseScreen(
     val onCellTap: (Int) -> Unit = { cell ->
         hintVisible = false
         if (!TowerDefenseGame.isPath(cell)) {
-            val tower = holder.game.towers.firstOrNull { it.cell == cell }
+            val tower = holder.game.towers
+                .firstOrNull { TowerDefenseGame.footprintsOverlap(it.cell, cell) }
             if (tower != null) {
                 sellCell = cell
             } else if (selectedType != null) {
@@ -691,8 +692,11 @@ private fun DrawScope.drawBoard(
     val game = holder.game
     val cs = size.width / TowerDefenseGame.COLS
     val rs = size.height / TowerDefenseGame.ROWS
-    fun center(cell: Int): Offset =
-        Offset((cell % TowerDefenseGame.COLS + 0.5f) * cs, (cell / TowerDefenseGame.COLS + 0.5f) * rs)
+    // Fine-grid centre-coord (x, y) → pixel centre of that cell.
+    fun pointAt(x: Float, y: Float): Offset = Offset((x + 0.5f) * cs, (y + 0.5f) * rs)
+    // Centre of a tower's 2x2 footprint anchored at [cell].
+    fun towerCenterPx(anchor: Int): Offset =
+        Offset((anchor % TowerDefenseGame.COLS + 1.5f) * cs, (anchor / TowerDefenseGame.COLS + 1.5f) * rs)
 
     drawRect(Color(palette.surface))
     val grid = Color(palette.textDim).copy(alpha = 0.15f)
@@ -703,16 +707,16 @@ private fun DrawScope.drawBoard(
         drawLine(grid, Offset(0f, r * rs), Offset(size.width, r * rs), 1f)
     }
 
-    // Road: one thick rounded stroke through the path cell centres.
+    // Road: one 2-cell-wide rounded stroke along the corridor spine.
     val road = Path()
-    TowerDefenseGame.PATH_CELLS.forEachIndexed { index, cell ->
-        val p = center(cell)
-        if (index == 0) road.moveTo(p.x, p.y) else road.lineTo(p.x, p.y)
+    TowerDefenseGame.PATH.forEachIndexed { index, p ->
+        val point = pointAt(p.x, p.y)
+        if (index == 0) road.moveTo(point.x, point.y) else road.lineTo(point.x, point.y)
     }
     drawPath(
         road,
         Color(palette.surfaceDim),
-        style = Stroke(width = cs * 0.62f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        style = Stroke(width = cs * 2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
     drawPath(
         road,
@@ -724,41 +728,47 @@ private fun DrawScope.drawBoard(
     )
 
     // Entry (green dot) and exit (red ring) markers.
-    drawCircle(HP_GOOD.copy(alpha = 0.85f), radius = cs * 0.16f, center = center(TowerDefenseGame.ENTRY_CELL))
+    drawCircle(
+        HP_GOOD.copy(alpha = 0.85f),
+        radius = cs * 0.3f,
+        center = pointAt(TowerDefenseGame.ENTRY.x, TowerDefenseGame.ENTRY.y),
+    )
     drawCircle(
         HP_BAD.copy(alpha = 0.9f),
-        radius = cs * 0.2f,
-        center = center(TowerDefenseGame.EXIT_CELL),
+        radius = cs * 0.4f,
+        center = pointAt(TowerDefenseGame.EXIT.x, TowerDefenseGame.EXIT.y),
         style = Stroke(width = 3f),
     )
 
-    // Range ring around a selected (sellable) tower.
+    // Range ring around a selected tower.
     val highlighted = sellCell
-    val highlightedTower = highlighted?.let { cell -> game.towers.firstOrNull { it.cell == cell } }
+    val highlightedTower = highlighted?.let { cell ->
+        game.towers.firstOrNull { TowerDefenseGame.footprintsOverlap(it.cell, cell) }
+    }
     if (highlightedTower != null) {
         drawCircle(
             Color(palette.accent).copy(alpha = 0.4f),
             radius = TowerDefenseGame.rangeOf(highlightedTower.type, highlightedTower.level) * cs,
-            center = center(highlightedTower.cell),
+            center = towerCenterPx(highlightedTower.cell),
             style = Stroke(width = 1.5f),
         )
     }
 
     // Towers with a contrasting core dot; upgrade levels draw as extra rings.
     game.towers.forEach { tower ->
-        val c = center(tower.cell)
+        val c = towerCenterPx(tower.cell)
         val color = when (tower.type) {
             TowerDefenseGame.GUN -> Color(palette.primary)
             TowerDefenseGame.FROST -> Color(palette.accent)
             TowerDefenseGame.TESLA -> TOWER_TESLA_COLOR
             else -> Color(palette.textDim)
         }
-        drawCircle(color, radius = cs * 0.3f, center = c)
-        drawCircle(Color(palette.text), radius = cs * 0.08f, center = c)
-        if (tower.cell == highlighted) {
+        drawCircle(color, radius = cs * 0.55f, center = c)
+        drawCircle(Color(palette.text), radius = cs * 0.16f, center = c)
+        if (highlighted != null && TowerDefenseGame.footprintsOverlap(tower.cell, highlighted)) {
             drawCircle(
                 Color(palette.text),
-                radius = cs * 0.34f,
+                radius = cs * 0.68f,
                 center = c,
                 style = Stroke(width = 1.5f),
             )
@@ -766,7 +776,7 @@ private fun DrawScope.drawBoard(
         repeat(tower.level - 1) { ring ->
             drawCircle(
                 Color(palette.text).copy(alpha = 0.85f),
-                radius = cs * (0.38f + 0.05f * ring),
+                radius = cs * (0.76f + 0.1f * ring),
                 center = c,
                 style = Stroke(width = 1.5f),
             )
@@ -777,17 +787,18 @@ private fun DrawScope.drawBoard(
     // and a brief muzzle flash at the tower.
     game.shots.forEach { shot ->
         val tint = Color(palette.accent)
-        val to = center(shot.toCell)
+        val from = pointAt(shot.fromX, shot.fromY)
+        val to = pointAt(shot.toX, shot.toY)
         drawLine(
             tint.copy(alpha = shot.life / 2f * 0.9f),
-            center(shot.fromCell),
+            from,
             to,
             strokeWidth = 3f,
             cap = StrokeCap.Round,
         )
-        drawCircle(tint.copy(alpha = shot.life / 2f), radius = cs * 0.09f, center = to)
+        drawCircle(tint.copy(alpha = shot.life / 2f), radius = cs * 0.18f, center = to)
         if (shot.life == 2 && showEffects) {
-            drawCircle(Color.White.copy(alpha = 0.7f), radius = cs * 0.15f, center = center(shot.fromCell))
+            drawCircle(Color.White.copy(alpha = 0.7f), radius = cs * 0.3f, center = from)
         }
     }
 
@@ -796,7 +807,7 @@ private fun DrawScope.drawBoard(
     val numberPaint = if (showDamageNumbers) {
         Paint().apply {
             color = android.graphics.Color.WHITE
-            textSize = cs * 0.34f
+            textSize = cs * 0.68f
             textAlign = Paint.Align.CENTER
             isAntiAlias = true
             isFakeBoldText = true
@@ -805,13 +816,13 @@ private fun DrawScope.drawBoard(
         null
     }
     game.effects.forEach { fx ->
-        val c = Offset((fx.x + 0.5f) * cs, (fx.y + 0.5f) * rs)
+        val c = pointAt(fx.x, fx.y)
         when (fx.kind) {
             TowerDefenseGame.EFFECT_DEATH -> if (showEffects) {
                 val t = 1f - fx.life / 3f
                 drawCircle(
                     Color.White.copy(alpha = fx.life / 3f * 0.6f),
-                    radius = cs * (0.28f + 0.4f * t),
+                    radius = cs * (0.56f + 0.8f * t),
                     center = c,
                     style = Stroke(width = 2f),
                 )
@@ -819,7 +830,7 @@ private fun DrawScope.drawBoard(
             TowerDefenseGame.EFFECT_HEAL -> if (showEffects) {
                 drawCircle(
                     HP_GOOD.copy(alpha = fx.life / 2f * 0.6f),
-                    radius = cs * (0.5f + 0.25f * (1f - fx.life / 2f)),
+                    radius = cs * (1f + 0.5f * (1f - fx.life / 2f)),
                     center = c,
                     style = Stroke(width = 2.5f),
                 )
@@ -840,7 +851,7 @@ private fun DrawScope.drawBoard(
     // between the last two ticks so movement is smooth at the frame rate.
     game.enemies.forEach { enemy ->
         val (col, row) = game.enemyRenderPosition(enemy, holder.renderAlpha)
-        val c = Offset((col + 0.5f) * cs, (row + 0.5f) * rs)
+        val c = pointAt(col, row)
         val color = when (enemy.kind) {
             TowerDefenseGame.ENEMY_FAST -> ENEMY_FAST_COLOR
             TowerDefenseGame.ENEMY_TANK -> ENEMY_TANK_COLOR
@@ -849,7 +860,7 @@ private fun DrawScope.drawBoard(
             TowerDefenseGame.ENEMY_SHIELDER -> ENEMY_SHIELDER_COLOR
             else -> ENEMY_NORMAL_COLOR
         }
-        val radius = cs * 0.26f * if (enemy.kind == TowerDefenseGame.ENEMY_BOSS) 1.35f else 1f
+        val radius = cs * 0.52f * if (enemy.kind == TowerDefenseGame.ENEMY_BOSS) 1.35f else 1f
         drawCircle(color, radius = radius, center = c)
         drawCircle(
             Color.Black.copy(alpha = 0.55f),
@@ -881,8 +892,8 @@ private fun DrawScope.drawBoard(
                 startAngle = -90f,
                 sweepAngle = 360f * fraction,
                 useCenter = false,
-                topLeft = Offset(c.x - cs * 0.3f, c.y - cs * 0.3f),
-                size = Size(cs * 0.6f, cs * 0.6f),
+                topLeft = Offset(c.x - cs * 0.6f, c.y - cs * 0.6f),
+                size = Size(cs * 1.2f, cs * 1.2f),
                 style = Stroke(width = 2f),
             )
         }

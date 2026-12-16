@@ -1,16 +1,17 @@
 package com.micro.gameportal
 
 import kotlin.math.pow
-import kotlin.math.sqrt
 
 /**
- * Pure tower-defence logic on a fixed 8x10 map. Deterministic fixed-step
+ * Pure tower-defence logic on a fine 16x20 map. Deterministic fixed-step
  * simulation: the UI calls [tick] at a constant rate (1 tick = 100ms of game
  * time, scaled by the speed toggle). There is no randomness — saves replay
  * exactly and the whole class is unit-testable on the JVM. No Android imports.
  *
- * Beta scope: build, upgrade and sell four tower types, four enemy kinds
- * across 20 waves, first-targeting (leading enemy in range).
+ * The road is a 2-cell-wide corridor; towers are 2x2 footprints that may be
+ * anchored at any cell, giving many build configurations. Four tower types
+ * (upgradable to level 4), six enemy kinds across 20 waves, rush/auto-start
+ * pacing, per-tower targeting and a sell/bounty economy.
  */
 class TowerDefenseGame {
 
@@ -67,8 +68,13 @@ class TowerDefenseGame {
             internal set
     }
 
-    /** Tracer effect for the UI; decays over two ticks. */
-    class Shot(val fromCell: Int, val toCell: Int) {
+    /** Tracer effect for the UI; tower centre to target position, in cell units. */
+    class Shot(
+        val fromX: Float,
+        val fromY: Float,
+        val toX: Float,
+        val toY: Float,
+    ) {
         var life = 2
             internal set
     }
@@ -83,9 +89,20 @@ class TowerDefenseGame {
     }
 
     companion object {
-        const val COLS = 8
-        const val ROWS = 10
+        /**
+         * Fine grid: each logical square from the beta layout is split into
+         * 2x2, so the road is a 2-cell-wide corridor and towers occupy a 2x2
+         * footprint anchored at any [TOWER_SIZE]-aligned-or-not cell, which
+         * allows far more build configurations than the coarse grid.
+         */
+        const val COLS = 16
+        const val ROWS = 20
         const val CELL_COUNT = COLS * ROWS
+        const val TOWER_SIZE = 2
+
+        /** Coarse beta grid the corridor spine and save migration come from. */
+        private const val SPINE_COLS = 8
+        private const val SPINE_ROWS = 10
 
         const val STATUS_PLAYING = 0
         const val STATUS_WON = 1
@@ -123,7 +140,7 @@ class TowerDefenseGame {
 
         /** Healers pulse every [HEAL_INTERVAL] ticks within [HEAL_RANGE] cells. */
         const val HEAL_INTERVAL = 10L
-        const val HEAL_RANGE = 2f
+        const val HEAL_RANGE = 4f
 
         /** Effect kinds for the transient [Effect] list. */
         const val EFFECT_DEATH = 0
@@ -152,7 +169,7 @@ class TowerDefenseGame {
 
         /** Range of a [level]-tower of [type]; +0.25 cells per level above 1. */
         fun rangeOf(type: Int, level: Int): Float =
-            TOWERS[type].range + 0.25f * (level - 1)
+            (TOWERS[type].range + 0.25f * (level - 1)) * 2f
 
         /** Slow ticks a [level]-frost tower applies (other types: 0). */
         fun slowTicksOf(type: Int, level: Int): Int =
@@ -169,15 +186,19 @@ class TowerDefenseGame {
         }
 
         /**
-         * The snake path: cell indices in walking order, entry first, exit
-         * last. Cells are row-major (row * COLS + col) centres.
+         * Corridor spine: centre-line points of the road, in fine-grid cell
+         * units (a point (x, y) sits at the centre of cell (x, y) corners).
+         * Generated from the beta layout's 8x10 spine, shifted half a fine
+         * cell so it runs down the middle of the 2-cell-wide road corridor.
          */
-        val PATH_CELLS: List<Int> = buildList {
+        data class PathPoint(val x: Float, val y: Float)
+
+        private val SPINE_CELLS: List<Int> = buildList {
             fun h(row: Int, from: Int, to: Int) {
                 val step = if (to >= from) 1 else -1
                 var c = from
                 while (true) {
-                    add(row * COLS + c)
+                    add(row * SPINE_COLS + c)
                     if (c == to) break
                     c += step
                 }
@@ -186,7 +207,7 @@ class TowerDefenseGame {
                 val step = if (to >= from) 1 else -1
                 var r = from
                 while (true) {
-                    add(r * COLS + col)
+                    add(r * SPINE_COLS + col)
                     if (r == to) break
                     r += step
                 }
@@ -195,11 +216,56 @@ class TowerDefenseGame {
             h(4, 2, 6); v(6, 5, 7); h(7, 5, 3); v(3, 8, 9)
             h(9, 4, 7)
         }
-        private val PATH_SET: Set<Int> = PATH_CELLS.toSet()
-        val ENTRY_CELL: Int = PATH_CELLS.first()
-        val EXIT_CELL: Int = PATH_CELLS.last()
 
-        fun isPath(cell: Int): Boolean = cell in PATH_SET
+        /** Road centre-line in walking order; entry first, exit last. */
+        val PATH: List<PathPoint> = SPINE_CELLS.map {
+            PathPoint(2f * (it % SPINE_COLS) + 0.5f, 2f * (it / SPINE_COLS) + 0.5f)
+        }
+        val ENTRY: PathPoint = PATH.first()
+        val EXIT: PathPoint = PATH.last()
+
+        /** Fine-grid cells covered by the 2-wide road corridor. */
+        val ROAD_CELLS: Set<Int> = SPINE_CELLS.flatMap { spine ->
+            val col = 2 * (spine % SPINE_COLS)
+            val row = 2 * (spine / SPINE_COLS)
+            listOf(
+                row * COLS + col, row * COLS + col + 1,
+                (row + 1) * COLS + col, (row + 1) * COLS + col + 1,
+            )
+        }.toSet()
+
+        fun isPath(cell: Int): Boolean = cell in ROAD_CELLS
+
+        /** Centre of a tower's 2x2 footprint, in spine point units. */
+        fun towerCenter(anchor: Int): PathPoint =
+            PathPoint((anchor % COLS) + 1f, (anchor / COLS) + 1f)
+
+        /** True when the 2x2 footprint at [anchor] is on the board and road-free. */
+        fun footprintOnBoard(anchor: Int): Boolean {
+            val col = anchor % COLS
+            val row = anchor / COLS
+            if (col > COLS - TOWER_SIZE || row > ROWS - TOWER_SIZE) return false
+            for (dc in 0 until TOWER_SIZE) {
+                for (dr in 0 until TOWER_SIZE) {
+                    if ((row + dr) * COLS + col + dc in ROAD_CELLS) return false
+                }
+            }
+            return true
+        }
+
+        /** True when two 2x2 footprints share any cell. */
+        fun footprintsOverlap(a: Int, b: Int): Boolean {
+            val ac = a % COLS
+            val ar = a / COLS
+            val bc = b % COLS
+            val br = b / COLS
+            return ac < bc + TOWER_SIZE && bc < ac + TOWER_SIZE &&
+                ar < br + TOWER_SIZE && br < ar + TOWER_SIZE
+        }
+
+        /** Maps a beta-save coarse cell (8x10) to a fine-grid tower anchor. */
+        fun migrateCell(oldCell: Int): Int =
+            2 * (oldCell % SPINE_COLS) + 2 * (oldCell / SPINE_COLS) * COLS
 
         /** hp of one enemy of [kind] in wave [n] (1-based). Deterministic. */
         fun enemyHp(kind: Int, n: Int): Int {
@@ -333,10 +399,10 @@ class TowerDefenseGame {
         return true
     }
 
-    /** Builds a tower on an empty, non-path [cell]; false when unaffordable. */
+    /** Builds a tower whose 2x2 footprint is anchored at [cell] (top-left). */
     fun build(type: Int, cell: Int): Boolean {
         if (isOver || type !in TOWERS.indices || cell !in 0 until CELL_COUNT) return false
-        if (isPath(cell) || towerList.any { it.cell == cell }) return false
+        if (!footprintOnBoard(cell) || towerList.any { footprintsOverlap(it.cell, cell) }) return false
         val spec = TOWERS[type]
         if (money < spec.cost) return false
         money -= spec.cost
@@ -344,19 +410,23 @@ class TowerDefenseGame {
         return true
     }
 
-    /** Sells the tower on [cell]; returns the refund, or -1 when there is none. */
+    /** The tower whose 2x2 footprint contains [cell], if any. */
+    private fun towerAt(cell: Int): Tower? =
+        towerList.firstOrNull { footprintsOverlap(it.cell, cell) }
+
+    /** Sells the tower whose footprint contains [cell]; -1 when there is none. */
     fun sell(cell: Int): Int {
-        val tower = towerList.firstOrNull { it.cell == cell } ?: return -1
+        val tower = towerAt(cell) ?: return -1
         val refund = investedOf(tower.type, tower.level) * 7 / 10
         towerList.remove(tower)
         money += refund
         return refund
     }
 
-    /** Upgrades the tower on [cell] one level; false when maxed or unaffordable. */
+    /** Upgrades the tower under [cell] one level; false when maxed/unaffordable. */
     fun upgrade(cell: Int): Boolean {
         if (isOver) return false
-        val tower = towerList.firstOrNull { it.cell == cell } ?: return false
+        val tower = towerAt(cell) ?: return false
         if (tower.level >= MAX_TOWER_LEVEL) return false
         val cost = upgradeCost(tower.type, tower.level)
         if (money < cost) return false
@@ -384,7 +454,7 @@ class TowerDefenseGame {
             val speedFactor = if (enemy.slowTicks > 0) TOWERS[FROST].slowFactor else 1f
             enemy.progress += enemy.speed * speedFactor
             if (enemy.slowTicks > 0) enemy.slowTicks--
-            if (enemy.progress >= PATH_CELLS.lastIndex) {
+            if (enemy.progress >= SPINE_CELLS.lastIndex) {
                 escaped.add(enemy)
                 lives -= enemy.livesCost
             }
@@ -412,7 +482,7 @@ class TowerDefenseGame {
                 }
                 val patient = target
                 if (patient != null) {
-                    patient.hp = minOf(patient.maxHp, patient.hp + 3 + wave / 2)
+                    patient.hp = minOf(patient.maxHp, patient.hp + 3 + wave / 3)
                     addEffect(EFFECT_HEAL, hx, hy, "")
                 }
             }
@@ -427,7 +497,13 @@ class TowerDefenseGame {
                 continue
             }
             val range = rangeOf(tower.type, tower.level)
-            val pool = enemyList.filter { distance(tower.cell, it) <= range }
+            val center = towerCenter(tower.cell)
+            val pool = enemyList.filter {
+                val pos = positionAtProgress(it.progress)
+                val dx = pos.first - center.x
+                val dy = pos.second - center.y
+                dx * dx + dy * dy <= range * range
+            }
             if (pool.isEmpty()) continue
             val ordered = when (tower.targeting) {
                 TARGET_STRONG -> pool.sortedByDescending { it.hp }
@@ -439,7 +515,8 @@ class TowerDefenseGame {
             val slowTicks = slowTicksOf(tower.type, tower.level)
             tower.cooldown = TOWERS[tower.type].cooldownTicks
             for (target in targets) {
-                shotList.add(Shot(tower.cell, cellAtProgress(target.progress)))
+                val (tx, ty) = positionAtProgress(target.progress)
+                shotList.add(Shot(center.x, center.y, tx, ty))
                 target.pendingDamage += dealDamage(target, damage)
                 target.flash = 3
                 if (slowTicks > 0) target.slowTicks = maxOf(target.slowTicks, slowTicks)
@@ -506,50 +583,40 @@ class TowerDefenseGame {
         effectList.add(Effect(kind, x, y, text).also { it.life = if (kind == EFFECT_HEAL) 2 else 3 })
     }
 
-    /** Cycles the targeting mode of the tower on [cell]; returns the new mode. */
+    /** Cycles the targeting mode of the tower under [cell]; returns the mode. */
     fun cycleTargeting(cell: Int): Int {
-        val tower = towerList.firstOrNull { it.cell == cell } ?: return TARGET_FIRST
+        val tower = towerAt(cell) ?: return TARGET_FIRST
         tower.targeting = (tower.targeting + 1) % 3
         return tower.targeting
     }
 
-    /** Float (col,row) of the enemy's current position, in cell units. */
+    /** Enemy position (x, y) in fine-grid cell units; UI adds +0.5 per axis. */
     fun enemyPosition(enemy: Enemy): Pair<Float, Float> =
         positionAtProgress(enemy.progress)
 
     /**
-     * Float (col,row) for smooth rendering: [alpha] in 0..1 interpolates
+     * Enemy position for smooth rendering: [alpha] in 0..1 interpolates
      * between the enemy's position at the previous tick (0) and now (1).
      */
     fun enemyRenderPosition(enemy: Enemy, alpha: Float): Pair<Float, Float> =
         positionAtProgress(enemy.prevProgress + (enemy.progress - enemy.prevProgress) * alpha)
 
+    /**
+     * Position along the corridor spine at [progress] (beta-scale cells).
+     * Returns fine-grid cell units: the beta centre (c, r) maps to
+     * (2c + 0.5, 2r + 0.5), the middle of the 2-wide corridor.
+     */
     private fun positionAtProgress(progress: Float): Pair<Float, Float> {
-        val p = progress.coerceIn(0f, PATH_CELLS.lastIndex.toFloat())
+        val p = progress.coerceIn(0f, SPINE_CELLS.lastIndex.toFloat())
         val i = p.toInt()
         val f = p - i
-        val a = PATH_CELLS[i]
-        val b = PATH_CELLS[minOf(i + 1, PATH_CELLS.lastIndex)]
-        return lerpCell(a, b, f)
-    }
-
-    /** Path cell a tower aims at (and the UI draws tracers to). */
-    fun cellAtProgress(progress: Float): Int =
-        PATH_CELLS[progress.toInt().coerceIn(0, PATH_CELLS.lastIndex)]
-
-    private fun lerpCell(a: Int, b: Int, f: Float): Pair<Float, Float> {
-        val ax = (a % COLS).toFloat()
-        val ay = (a / COLS).toFloat()
-        val bx = (b % COLS).toFloat()
-        val by = (b / COLS).toFloat()
+        val a = SPINE_CELLS[i]
+        val b = SPINE_CELLS[minOf(i + 1, SPINE_CELLS.lastIndex)]
+        val ax = 2f * (a % SPINE_COLS) + 0.5f
+        val ay = 2f * (a / SPINE_COLS) + 0.5f
+        val bx = 2f * (b % SPINE_COLS) + 0.5f
+        val by = 2f * (b / SPINE_COLS) + 0.5f
         return Pair(ax + (bx - ax) * f, ay + (by - ay) * f)
-    }
-
-    private fun distance(towerCell: Int, enemy: Enemy): Float {
-        val (ex, ey) = enemyPosition(enemy)
-        val dx = ex - (towerCell % COLS)
-        val dy = ey - (towerCell / COLS)
-        return sqrt(dx * dx + dy * dy)
     }
 
     /** Resets to a fresh game with the starting money and lives. */
@@ -571,7 +638,10 @@ class TowerDefenseGame {
         waveBounty = 0
     }
 
-    /** Full-state snapshot for autosave; [restore] accepts exactly this format. */
+    /**
+     * Full-state snapshot for autosave; [restore] accepts exactly this format.
+     * v3 stores fine-grid 2x2 tower anchors.
+     */
     fun save(): String {
         val towers = towerList.joinToString(";") {
             "${it.type},${it.cell},${it.cooldown},${it.level},${it.targeting},${it.kills}"
@@ -581,22 +651,23 @@ class TowerDefenseGame {
         }
         val pending = pendingSpawns.joinToString(";")
         return listOf(
-            "v2", money, lives, score, wave, status, bonusPaidFor, nextId, tickCount,
+            "v3", money, lives, score, wave, status, bonusPaidFor, nextId, tickCount,
             towers, enemies, pending,
         ).joinToString("|")
     }
 
     /**
      * Restores a snapshot produced by [save]; throws on malformed input.
-     * Accepts v2 (towers with level/targeting/kills, enemies with a shield),
-     * short v2 saves that predate those fields, and the v1 beta format.
+     * Accepts v3 (fine-grid anchors) and migrates v1/v2 beta saves, whose
+     * coarse 8x10 tower cells map to fine-grid 2x2 anchors.
      */
     fun restore(state: String) {
         val parts = state.split("|")
-        require(parts.size == 12 && (parts[0] == "v1" || parts[0] == "v2")) {
-            "Malformed tower defence save"
-        }
-        val v2 = parts[0] == "v2"
+        require(
+            parts.size == 12 &&
+                (parts[0] == "v1" || parts[0] == "v2" || parts[0] == "v3"),
+        ) { "Malformed tower defence save" }
+        val v3 = parts[0] == "v3"
         val restoredMoney = parts[1].toInt()
         val restoredLives = parts[2].toInt()
         val restoredWave = parts[4].toInt()
@@ -615,15 +686,16 @@ class TowerDefenseGame {
         parts[9].split(";").filter { it.isNotEmpty() }.forEach { seg ->
             val f = seg.split(",")
             val type = f[0].toInt()
-            val cell = f[1].toInt()
-            require(type in TOWERS.indices && cell in 0 until CELL_COUNT && !isPath(cell)) {
+            val cell = if (v3) f[1].toInt() else migrateCell(f[1].toInt())
+            require(type in TOWERS.indices && footprintOnBoard(cell) &&
+                towerList.none { footprintsOverlap(it.cell, cell) }) {
                 "Malformed tower defence save"
             }
-            val level = if (v2 && f.size > 3) f[3].toInt() else 1
+            val level = if (f.size > 3) f[3].toInt() else 1
             require(level in 1..MAX_TOWER_LEVEL) { "Malformed tower defence save" }
-            val targeting = if (v2 && f.size > 4) f[4].toInt() else TARGET_FIRST
+            val targeting = if (f.size > 4) f[4].toInt() else TARGET_FIRST
             require(targeting in TARGET_FIRST..TARGET_LAST) { "Malformed tower defence save" }
-            val kills = if (v2 && f.size > 5) f[5].toInt() else 0
+            val kills = if (f.size > 5) f[5].toInt() else 0
             require(kills >= 0) { "Malformed tower defence save" }
             towerList.add(
                 Tower(type, cell, level).also {

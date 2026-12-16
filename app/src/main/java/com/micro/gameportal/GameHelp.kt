@@ -36,15 +36,17 @@ object GameHelp {
             "consecutive filled runs, in order. Tap to fill a cell, long-press to mark " +
             "it with an X when you know it must stay empty. Fill every correct cell to " +
             "solve the picture."),
-        "td" to ("Pick a tower below and tap a grass tile to build it. Enemies march " +
-            "from the entry marker to your base — every one that arrives costs a " +
-            "life. Healers mend the most damaged enemy nearby (kill them first) " +
-            "and shielders soak your first hits. Towers fire automatically; " +
-            "Tesla arcs chain to several enemies. Tap a tower to upgrade it (up " +
-            "to level 4), switch its targeting (first / strongest / last) or " +
-            "sell it for 70% of what you invested. Sending the next wave early " +
-            "earns a bonus, and auto-start is available in Settings. Survive " +
-            "all 20 waves."),
+        "td" to ("Pick a tower below and tap a grass tile to build it — each " +
+            "tower fills a 2x2 patch that extends right and down from where " +
+            "you tap, and it must not touch the road or another tower. Enemies " +
+            "march from the entry marker to your base — every one that " +
+            "arrives costs a life. Healers mend the most damaged enemy nearby " +
+            "(kill them first) and shielders soak your first hits. Towers fire " +
+            "automatically; Tesla arcs chain to several enemies. Tap a tower " +
+            "to upgrade it (up to level 4), switch its targeting (first / " +
+            "strongest / last) or sell it for 70% of what you invested. " +
+            "Sending the next wave early earns a bonus, and auto-start is " +
+            "available in Settings. Survive all 20 waves."),
     )
 
     fun show(activity: Activity, key: String, onDismiss: (() -> Unit)? = null) {
