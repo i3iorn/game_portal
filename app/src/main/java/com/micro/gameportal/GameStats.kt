@@ -8,7 +8,7 @@ object GameStats {
     /** Autosave/stat keys for every game, shared by home and settings. */
     val GAME_KEYS = listOf(
         "ttt", "puzzle", "memory", "2048", "mines",
-        "lights", "connect4", "reversi", "nonogram",
+        "lights", "connect4", "reversi", "nonogram", "td",
     )
 
     private fun prefs(context: Context, game: String) =

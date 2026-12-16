@@ -36,6 +36,10 @@ object GameHelp {
             "consecutive filled runs, in order. Tap to fill a cell, long-press to mark " +
             "it with an X when you know it must stay empty. Fill every correct cell to " +
             "solve the picture."),
+        "td" to ("Pick a tower below and tap a grass tile to build it. Enemies march " +
+            "from the entry marker to your base — every one that arrives costs a " +
+            "life. Towers fire at the leading enemy automatically; tap a tower to " +
+            "sell it for 70%. Survive all 20 waves."),
     )
 
     fun show(activity: Activity, key: String, onDismiss: (() -> Unit)? = null) {

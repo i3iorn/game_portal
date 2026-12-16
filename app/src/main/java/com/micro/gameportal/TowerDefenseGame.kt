@@ -1,0 +1,403 @@
+package com.micro.gameportal
+
+import kotlin.math.pow
+import kotlin.math.sqrt
+
+/**
+ * Pure tower-defence logic on a fixed 8x10 map. Deterministic fixed-step
+ * simulation: the UI calls [tick] at a constant rate (1 tick = 100ms of game
+ * time, scaled by the speed toggle). There is no randomness — saves replay
+ * exactly and the whole class is unit-testable on the JVM. No Android imports.
+ *
+ * Beta scope: build and sell three tower types, four enemy kinds across 20
+ * waves, first-targeting (leading enemy in range), no tower upgrades.
+ */
+class TowerDefenseGame {
+
+    /** Static tower description. Range is in cell units. */
+    data class TowerType(
+        val id: Int,
+        val label: String,
+        val cost: Int,
+        val damage: Int,
+        val cooldownTicks: Int,
+        val range: Float,
+        val slowFactor: Float = 1f,
+        val slowTicks: Int = 0,
+    )
+
+    /** A placed tower. [cell] is a grid index, never a path cell. */
+    class Tower(val type: Int, val cell: Int) {
+        var cooldown = 0
+            internal set
+    }
+
+    /** One enemy walking the path. [progress] is the float index along it. */
+    class Enemy(
+        val id: Int,
+        val kind: Int,
+        val maxHp: Int,
+        val speed: Float,
+        val bounty: Int,
+        val livesCost: Int,
+    ) {
+        var hp = maxHp
+            internal set
+        var progress = 0f
+            internal set
+        var slowTicks = 0
+            internal set
+    }
+
+    /** Tracer effect for the UI; decays over two ticks. */
+    class Shot(val fromCell: Int, val toCell: Int) {
+        var life = 2
+            internal set
+    }
+
+    companion object {
+        const val COLS = 8
+        const val ROWS = 10
+        const val CELL_COUNT = COLS * ROWS
+
+        const val STATUS_PLAYING = 0
+        const val STATUS_WON = 1
+        const val STATUS_LOST = 2
+
+        const val START_MONEY = 120
+        const val START_LIVES = 20
+        const val FINAL_WAVE = 20
+
+        /** Ticks between spawns within a wave. */
+        const val SPAWN_INTERVAL_TICKS = 9
+
+        const val GUN = 0
+        const val FROST = 1
+        const val CANNON = 2
+
+        const val ENEMY_NORMAL = 0
+        const val ENEMY_FAST = 1
+        const val ENEMY_TANK = 2
+        const val ENEMY_BOSS = 3
+
+        val TOWERS: List<TowerType> = listOf(
+            TowerType(GUN, "Gun", 40, 2, 8, 1.7f),
+            TowerType(FROST, "Frost", 65, 1, 12, 2.0f, slowFactor = 0.45f, slowTicks = 30),
+            TowerType(CANNON, "Cannon", 90, 7, 22, 2.4f),
+        )
+
+        fun towerType(id: Int): TowerType = TOWERS[id]
+
+        /**
+         * The snake path: cell indices in walking order, entry first, exit
+         * last. Cells are row-major (row * COLS + col) centres.
+         */
+        val PATH_CELLS: List<Int> = buildList {
+            fun h(row: Int, from: Int, to: Int) {
+                val step = if (to >= from) 1 else -1
+                var c = from
+                while (true) {
+                    add(row * COLS + c)
+                    if (c == to) break
+                    c += step
+                }
+            }
+            fun v(col: Int, from: Int, to: Int) {
+                val step = if (to >= from) 1 else -1
+                var r = from
+                while (true) {
+                    add(r * COLS + col)
+                    if (r == to) break
+                    r += step
+                }
+            }
+            h(0, 0, 4); v(4, 1, 2); h(2, 3, 1); v(1, 3, 4)
+            h(4, 2, 6); v(6, 5, 7); h(7, 5, 3); v(3, 8, 9)
+            h(9, 4, 7)
+        }
+        private val PATH_SET: Set<Int> = PATH_CELLS.toSet()
+        val ENTRY_CELL: Int = PATH_CELLS.first()
+        val EXIT_CELL: Int = PATH_CELLS.last()
+
+        fun isPath(cell: Int): Boolean = cell in PATH_SET
+
+        /** hp of one enemy of [kind] in wave [n] (1-based). Deterministic. */
+        fun enemyHp(kind: Int, n: Int): Int {
+            val base = 14.0 * 1.13.pow((n - 1).toDouble())
+            val factor = when (kind) {
+                ENEMY_FAST -> 0.7
+                ENEMY_TANK -> 2.6
+                ENEMY_BOSS -> 10.0
+                else -> 1.0
+            }
+            return (base * factor).toInt().coerceAtLeast(1)
+        }
+
+        fun enemySpeed(kind: Int): Float = when (kind) {
+            ENEMY_FAST -> 0.12f
+            ENEMY_TANK -> 0.05f
+            ENEMY_BOSS -> 0.045f
+            else -> 0.07f
+        }
+
+        fun enemyBounty(kind: Int): Int = when (kind) {
+            ENEMY_FAST -> 10
+            ENEMY_TANK -> 22
+            ENEMY_BOSS -> 60
+            else -> 8
+        }
+
+        /** Lives lost when this enemy reaches the exit. */
+        fun enemyLivesCost(kind: Int): Int = when (kind) {
+            ENEMY_TANK -> 2
+            ENEMY_BOSS -> 5
+            else -> 1
+        }
+
+        /** Kind order of enemies in wave [n]; fasts and tanks interleaved. */
+        fun waveKinds(n: Int): List<Int> {
+            if (n < 1 || n > FINAL_WAVE) return emptyList()
+            val normals = 6 + n
+            val fasts = if (n >= 3) n / 2 else 0
+            val tanks = if (n >= 5) n / 3 else 0
+            val result = mutableListOf<Int>()
+            repeat(normals) { result.add(ENEMY_NORMAL) }
+            repeat(fasts) { f -> result.add(minOf(1 + f * 2, result.size), ENEMY_FAST) }
+            repeat(tanks) { t -> result.add(minOf(3 + t * 4, result.size), ENEMY_TANK) }
+            if (n % 5 == 0) result.add(ENEMY_BOSS)
+            return result
+        }
+    }
+
+    var money = START_MONEY
+        private set
+    var lives = START_LIVES
+        private set
+    var score = 0
+        private set
+    /** Waves started so far (the wave currently on the board included). */
+    var wave = 0
+        private set
+    var status = STATUS_PLAYING
+        private set
+    val isOver: Boolean get() = status != STATUS_PLAYING
+
+    /** Highest wave that already paid its clear bonus. */
+    var bonusPaidFor = 0
+        private set
+
+    private var nextId = 1
+    private var tickCount = 0L
+    private val pendingSpawns = ArrayDeque<Int>()
+    private val enemyList = mutableListOf<Enemy>()
+    private val towerList = mutableListOf<Tower>()
+    private val shotList = mutableListOf<Shot>()
+
+    val tickNumber: Long get() = tickCount
+    val enemies: List<Enemy> get() = enemyList
+    val towers: List<Tower> get() = towerList
+    val shots: List<Shot> get() = shotList
+
+    /** True while the current wave still has spawns coming or live enemies. */
+    val waveInProgress: Boolean get() = pendingSpawns.isNotEmpty() || enemyList.isNotEmpty()
+
+    /** Number of enemies the next unsent wave will contain (0 when finished). */
+    val nextWaveEnemyCount: Int get() = waveKinds(wave + 1).size
+
+    /** Starts wave [wave + 1]; fails while a wave is on the board or finished. */
+    fun startWave(): Boolean {
+        if (isOver || waveInProgress || wave >= FINAL_WAVE) return false
+        wave++
+        pendingSpawns.clear()
+        waveKinds(wave).forEach { pendingSpawns.addLast(it) }
+        return true
+    }
+
+    /** Builds a tower on an empty, non-path [cell]; false when unaffordable. */
+    fun build(type: Int, cell: Int): Boolean {
+        if (isOver || type !in TOWERS.indices || cell !in 0 until CELL_COUNT) return false
+        if (isPath(cell) || towerList.any { it.cell == cell }) return false
+        val spec = TOWERS[type]
+        if (money < spec.cost) return false
+        money -= spec.cost
+        towerList.add(Tower(type, cell))
+        return true
+    }
+
+    /** Sells the tower on [cell]; returns the refund, or -1 when there is none. */
+    fun sell(cell: Int): Int {
+        val tower = towerList.firstOrNull { it.cell == cell } ?: return -1
+        val refund = TOWERS[tower.type].cost * 7 / 10
+        towerList.remove(tower)
+        money += refund
+        return refund
+    }
+
+    /** Advances the simulation one fixed step. No-op once the game is over. */
+    fun tick() {
+        if (isOver) return
+        tickCount++
+        if (pendingSpawns.isNotEmpty() && tickCount % SPAWN_INTERVAL_TICKS == 0L) {
+            val kind = pendingSpawns.removeFirst()
+            enemyList.add(
+                Enemy(nextId++, kind, enemyHp(kind, wave), enemySpeed(kind), enemyBounty(kind), enemyLivesCost(kind)),
+            )
+        }
+
+        // Enemies advance; anyone past the exit cell costs lives and leaves.
+        val escaped = mutableListOf<Enemy>()
+        for (enemy in enemyList) {
+            val speedFactor = if (enemy.slowTicks > 0) TOWERS[FROST].slowFactor else 1f
+            enemy.progress += enemy.speed * speedFactor
+            if (enemy.slowTicks > 0) enemy.slowTicks--
+            if (enemy.progress >= PATH_CELLS.lastIndex) {
+                escaped.add(enemy)
+                lives -= enemy.livesCost
+            }
+        }
+        enemyList.removeAll(escaped)
+
+        // Towers fire at the leading enemy in range.
+        for (tower in towerList) {
+            if (tower.cooldown > 0) {
+                tower.cooldown--
+                continue
+            }
+            val spec = TOWERS[tower.type]
+            val target = enemyList.filter { distance(tower.cell, it) <= spec.range }
+                .maxByOrNull { it.progress } ?: continue
+            tower.cooldown = spec.cooldownTicks
+            shotList.add(Shot(tower.cell, cellAtProgress(target.progress)))
+            target.hp -= spec.damage
+            if (spec.slowTicks > 0) target.slowTicks = maxOf(target.slowTicks, spec.slowTicks)
+            if (target.hp <= 0) {
+                enemyList.remove(target)
+                money += target.bounty
+                score += target.bounty
+            }
+        }
+
+        shotList.removeAll { it.life-- <= 0 }
+
+        // Wave clear: pay the bonus once, or win when the last wave is done.
+        if (pendingSpawns.isEmpty() && enemyList.isEmpty() && wave > 0) {
+            if (wave >= FINAL_WAVE) {
+                status = STATUS_WON
+                score += lives * 50
+            } else if (bonusPaidFor < wave) {
+                bonusPaidFor = wave
+                val bonus = 25 + 2 * wave
+                money += bonus
+                score += bonus
+            }
+        }
+        if (lives <= 0) {
+            lives = 0
+            status = STATUS_LOST
+        }
+    }
+
+    /** Float (col,row) of the enemy's current position, in cell units. */
+    fun enemyPosition(enemy: Enemy): Pair<Float, Float> {
+        val p = enemy.progress.coerceIn(0f, PATH_CELLS.lastIndex.toFloat())
+        val i = p.toInt()
+        val f = p - i
+        val a = PATH_CELLS[i]
+        val b = PATH_CELLS[minOf(i + 1, PATH_CELLS.lastIndex)]
+        return lerpCell(a, b, f)
+    }
+
+    /** Path cell a tower aims at (and the UI draws tracers to). */
+    fun cellAtProgress(progress: Float): Int =
+        PATH_CELLS[progress.toInt().coerceIn(0, PATH_CELLS.lastIndex)]
+
+    private fun lerpCell(a: Int, b: Int, f: Float): Pair<Float, Float> {
+        val ax = (a % COLS).toFloat()
+        val ay = (a / COLS).toFloat()
+        val bx = (b % COLS).toFloat()
+        val by = (b / COLS).toFloat()
+        return Pair(ax + (bx - ax) * f, ay + (by - ay) * f)
+    }
+
+    private fun distance(towerCell: Int, enemy: Enemy): Float {
+        val (ex, ey) = enemyPosition(enemy)
+        val dx = ex - (towerCell % COLS)
+        val dy = ey - (towerCell / COLS)
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    /** Resets to a fresh game with the starting money and lives. */
+    fun newGame() {
+        money = START_MONEY
+        lives = START_LIVES
+        score = 0
+        wave = 0
+        status = STATUS_PLAYING
+        bonusPaidFor = 0
+        nextId = 1
+        tickCount = 0
+        pendingSpawns.clear()
+        enemyList.clear()
+        towerList.clear()
+        shotList.clear()
+    }
+
+    /** Full-state snapshot for autosave; [restore] accepts exactly this format. */
+    fun save(): String {
+        val towers = towerList.joinToString(";") { "${it.type},${it.cell},${it.cooldown}" }
+        val enemies = enemyList.joinToString(";") {
+            "${it.id},${it.kind},${it.maxHp},${it.hp},${(it.progress * 1000).toInt()},${(it.speed * 1000).toInt()},${it.slowTicks}"
+        }
+        val pending = pendingSpawns.joinToString(";")
+        return listOf(
+            "v1", money, lives, score, wave, status, bonusPaidFor, nextId, tickCount,
+            towers, enemies, pending,
+        ).joinToString("|")
+    }
+
+    /** Restores a snapshot produced by [save]; throws on malformed input. */
+    fun restore(state: String) {
+        val parts = state.split("|")
+        require(parts.size == 12 && parts[0] == "v1") { "Malformed tower defence save" }
+        val restoredMoney = parts[1].toInt()
+        val restoredLives = parts[2].toInt()
+        val restoredWave = parts[4].toInt()
+        val restoredStatus = parts[5].toInt()
+        require(restoredMoney >= 0 && restoredLives >= 0 && restoredWave in 0..FINAL_WAVE &&
+            restoredStatus in STATUS_PLAYING..STATUS_LOST) { "Malformed tower defence save" }
+        money = restoredMoney
+        lives = restoredLives
+        score = parts[3].toInt()
+        wave = restoredWave
+        status = restoredStatus
+        bonusPaidFor = parts[6].toInt()
+        nextId = parts[7].toInt()
+        tickCount = parts[8].toLong()
+        towerList.clear()
+        parts[9].split(";").filter { it.isNotEmpty() }.forEach { seg ->
+            val f = seg.split(",")
+            val type = f[0].toInt()
+            val cell = f[1].toInt()
+            require(type in TOWERS.indices && cell in 0 until CELL_COUNT && !isPath(cell)) {
+                "Malformed tower defence save"
+            }
+            towerList.add(Tower(type, cell).also { it.cooldown = f[2].toInt() })
+        }
+        enemyList.clear()
+        parts[10].split(";").filter { it.isNotEmpty() }.forEach { seg ->
+            val f = seg.split(",")
+            val kind = f[1].toInt()
+            require(kind in ENEMY_NORMAL..ENEMY_BOSS) { "Malformed tower defence save" }
+            enemyList.add(
+                Enemy(f[0].toInt(), kind, f[2].toInt(), f[5].toInt() / 1000f, enemyBounty(kind), enemyLivesCost(kind))
+                    .also {
+                        it.hp = f[3].toInt()
+                        it.progress = f[4].toInt() / 1000f
+                        it.slowTicks = f[6].toInt()
+                    },
+            )
+        }
+        pendingSpawns.clear()
+        parts[11].split(";").filter { it.isNotEmpty() }.forEach { pendingSpawns.addLast(it.toInt()) }
+    }
+}

@@ -67,6 +67,7 @@ private val games = listOf(
     GameSpec("Connect Four", "connect4", ConnectFourActivity::class.java, GamePreviewDraw::connectFour),
     GameSpec("Reversi", "reversi", ReversiActivity::class.java, GamePreviewDraw::reversi),
     GameSpec("Nonogram", "nonogram", NonogramActivity::class.java, GamePreviewDraw::nonogram),
+    GameSpec("Tower Defense", "td", TowerDefenseActivity::class.java, GamePreviewDraw::towerDefense),
 )
 
 /** Home screen: adaptive 2/3-column grid of game cards with stats and resume. */

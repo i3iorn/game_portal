@@ -110,6 +110,20 @@ object GamePreviewDraw {
         canvas.drawCircle(s * 0.35f, s * 0.65f, s * 0.07f, fill(0xFFE3E8EE.toInt()))
     }
 
+    fun towerDefense(canvas: Canvas, s: Float) {
+        val paint = stroke(canvas, s * 0.03f)
+        canvas.drawRect(s * 0.2f, s * 0.2f, s * 0.8f, s * 0.8f, paint)
+        val road = Paint().apply {
+            color = ORANGE; strokeWidth = s * 0.09f
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; isAntiAlias = true
+        }
+        canvas.drawLine(s * 0.25f, s * 0.3f, s * 0.65f, s * 0.3f, road)
+        canvas.drawLine(s * 0.65f, s * 0.3f, s * 0.65f, s * 0.62f, road)
+        canvas.drawLine(s * 0.65f, s * 0.62f, s * 0.82f, s * 0.62f, road)
+        canvas.drawCircle(s * 0.32f, s * 0.3f, s * 0.05f, fill(RED))
+        canvas.drawCircle(s * 0.44f, s * 0.72f, s * 0.09f, fill(BLUE))
+    }
+
     fun nonogram(canvas: Canvas, s: Float) {
         val paint = stroke(canvas, s * 0.03f)
         canvas.drawRect(s * 0.25f, s * 0.25f, s * 0.85f, s * 0.85f, paint)

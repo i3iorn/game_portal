@@ -1,8 +1,9 @@
 # Game Portal
 
 Android app with common puzzle games: Tic-Tac-Toe, 15 Puzzle, Memory Match,
-2048, Minesweeper, and Lights Out. Built with Kotlin, Views, and Gradle
-(AGP 9, Kotlin via AGP built-in Kotlin support).
+2048, Minesweeper, Lights Out, Connect Four, Reversi, Nonogram, and Tower
+Defense. Built with Kotlin and Gradle (AGP 9, Kotlin via AGP built-in Kotlin
+support), UI in Jetpack Compose.
 
 Tic-Tac-Toe has a built-in opponent (Easy / Medium / Hard minimax). The 15
 Puzzle tracks moves and time with a best score; 2048 tracks score with a best
