@@ -38,10 +38,13 @@ object GameHelp {
             "solve the picture."),
         "td" to ("Pick a tower below and tap a grass tile to build it. Enemies march " +
             "from the entry marker to your base — every one that arrives costs a " +
-            "life. Towers fire at the leading enemy automatically; Tesla arcs " +
-            "chain to several enemies at once. Tap a tower to upgrade it (up to " +
-            "level 3: more damage and range) or sell it for 70% of what you " +
-            "invested. Survive all 20 waves."),
+            "life. Healers mend the most damaged enemy nearby (kill them first) " +
+            "and shielders soak your first hits. Towers fire automatically; " +
+            "Tesla arcs chain to several enemies. Tap a tower to upgrade it (up " +
+            "to level 4), switch its targeting (first / strongest / last) or " +
+            "sell it for 70% of what you invested. Sending the next wave early " +
+            "earns a bonus, and auto-start is available in Settings. Survive " +
+            "all 20 waves."),
     )
 
     fun show(activity: Activity, key: String, onDismiss: (() -> Unit)? = null) {

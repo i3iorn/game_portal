@@ -69,6 +69,21 @@ class GameSettings(private val context: Context) {
         get() = prefs.getBoolean("feedback_enabled", true)
         set(value) = prefs.edit().putBoolean("feedback_enabled", value).apply()
 
+    /** Tower Defence: start the next wave automatically after a clear. */
+    var tdAutoStart: Boolean
+        get() = prefs.getBoolean("td_auto_start", false)
+        set(value) = prefs.edit().putBoolean("td_auto_start", value).apply()
+
+    /** Tower Defence: hit flashes, death poofs and heal pulses. */
+    var tdEffects: Boolean
+        get() = prefs.getBoolean("td_effects", true)
+        set(value) = prefs.edit().putBoolean("td_effects", value).apply()
+
+    /** Tower Defence: floating damage numbers over enemies. */
+    var tdDamageNumbers: Boolean
+        get() = prefs.getBoolean("td_damage_numbers", false)
+        set(value) = prefs.edit().putBoolean("td_damage_numbers", value).apply()
+
     /** rows x cols x mines for the selected minesweeper preset. */
     fun minesweeperField(): Triple<Int, Int, Int> = when (minesweeperPreset) {
         1 -> Triple(10, 10, 20)

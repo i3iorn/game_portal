@@ -59,9 +59,9 @@ class TowerDefenseGameTest {
         repeat(500) { g.tick() }
         assertTrue(g.enemies.isEmpty())
         assertEquals(TowerDefenseGame.START_LIVES - 7, g.lives)
-        // The 27-point wave-1 clear bonus still pays out when everything leaks.
-        assertEquals(TowerDefenseGame.START_MONEY + 27, g.money)
-        assertEquals(27, g.score)
+        // The 33-point wave-1 clear bonus still pays out when everything leaks.
+        assertEquals(TowerDefenseGame.START_MONEY + 33, g.money)
+        assertEquals(33, g.score)
         assertEquals(TowerDefenseGame.STATUS_PLAYING, g.status)
     }
 
@@ -89,9 +89,9 @@ class TowerDefenseGameTest {
         assertTrue(g.enemies.isEmpty())
         assertEquals(1, g.wave)
         assertEquals(TowerDefenseGame.START_LIVES, g.lives)
-        // 7 normals at bounty 8 plus the 27-point wave clear bonus.
-        assertEquals(1000 - 270 + 7 * 8 + 27, g.money)
-        assertEquals(7 * 8 + 27, g.score)
+        // 7 normals at bounty 9 plus the 33-point wave clear bonus.
+        assertEquals(1000 - 270 + 7 * 9 + 33, g.money)
+        assertEquals(7 * 9 + 33, g.score)
         assertFalse(g.waveInProgress)
     }
 
@@ -209,9 +209,14 @@ class TowerDefenseGameTest {
         assertEquals(1000 - 40 - 20 - 40, g.money)
         assertEquals(4, TowerDefenseGame.damageOf(TowerDefenseGame.GUN, 3))
         assertEquals(3, g.towers.first().level)
+        // L4 costs 40*3/2 = 60; damage 2→6.
+        assertTrue(g.upgrade(cell(1, 1)))
+        assertEquals(1000 - 160, g.money)
+        assertEquals(6, TowerDefenseGame.damageOf(TowerDefenseGame.GUN, 4))
+        assertEquals(4, g.towers.first().level)
         // Maxed out: further upgrades change nothing.
         assertFalse(g.upgrade(cell(1, 1)))
-        assertEquals(1000 - 100, g.money)
+        assertEquals(1000 - 160, g.money)
         // Broke players cannot upgrade: 55 buys the tower but not the upgrade.
         val broke = gameWithMoney(55)
         assertTrue(broke.build(TowerDefenseGame.GUN, cell(1, 1)))
@@ -236,10 +241,9 @@ class TowerDefenseGameTest {
     fun `v2 saves keep tower levels and v1 saves still load`() {
         val a = gameWithMoney(1000)
         assertTrue(a.build(TowerDefenseGame.GUN, cell(1, 1)))
-        assertTrue(a.upgrade(cell(1, 1)))
-        assertTrue(a.upgrade(cell(1, 1)))
+        repeat(3) { assertTrue(a.upgrade(cell(1, 1))) }
         val b = TowerDefenseGame().apply { restore(a.save()) }
-        assertEquals(3, b.towers.first().level)
+        assertEquals(4, b.towers.first().level)
         assertEquals(a.save(), b.save())
         // Beta-era v1 autosaves restore with level 1.
         val c = TowerDefenseGame().apply { restore("v1|100|20|0|0|0|0|1|0|0,9,5||") }
@@ -269,10 +273,15 @@ class TowerDefenseGameTest {
             "garbage", "v9|1|20|0|0|0|0|1|0|||", "v1|-5|20|0|0|0|0|1|0|||",
             // Correct shape but a tower on an out-of-range cell, and a bad enemy kind.
             "v1|1|20|0|0|0|0|1|0|0,999,0||",
-            "v1|1|20|0|0|0|0|1|0|||5,0,5,5,0,70,0|",
-            // v2 towers carry a level; anything outside 1..3 is rejected.
+            "v1|1|20|0|0|0|0|1|0|||99,0,5,5,0,70,0|",
+            // v2 towers carry a level; anything outside 1..4 is rejected.
             "v2|1|20|0|0|0|0|1|0|0,0,0,9||",
             "v2|1|20|0|0|0|0|1|0|0,0,0,0||",
+            // Targeting mode and kill counters are validated too.
+            "v2|1|20|0|0|0|0|1|0|0,9,0,1,7||",
+            "v2|1|20|0|0|0|0|1|0|0,9,0,1,0,-2||",
+            // Enemy shields may not be negative.
+            "v2|1|20|0|0|0|0|1|0|||1,0,5,5,0,70,0,-3|",
         )
             .forEach { bad ->
                 try {
@@ -281,5 +290,239 @@ class TowerDefenseGameTest {
                 } catch (_: IllegalArgumentException) {
                 }
             }
+    }
+
+    @Test
+    fun `targeting modes pick first strongest and last in range`() {
+        // Three stationary enemies at progress 4 (hp 50), 5 (hp 60) and
+        // 6 (hp 30), all within the cannon's 2.4 range from (5,1).
+        val g = TowerDefenseGame().apply {
+            restore(
+                "v1|1000|20|0|0|0|0|1|0||" +
+                    "1,0,50,50,4000,0,0;2,0,60,60,5000,0,0;3,0,30,30,6000,0,0|",
+            )
+        }
+        assertTrue(g.build(TowerDefenseGame.CANNON, cell(5, 1)))
+
+        // Default FIRST: the leading enemy (progress 6) is hit.
+        g.tick()
+        assertEquals(23, g.enemies.first { it.id == 3 }.hp)
+
+        // Cycle to STRONG; the cannon re-fires 23 ticks after its last shot.
+        assertEquals(TowerDefenseGame.TARGET_STRONG, g.cycleTargeting(cell(5, 1)))
+        repeat(23) { g.tick() }
+        assertEquals(53, g.enemies.first { it.id == 2 }.hp)
+
+        // Cycle to LAST: the rearmost in-range enemy (progress 4) is hit.
+        assertEquals(TowerDefenseGame.TARGET_LAST, g.cycleTargeting(cell(5, 1)))
+        repeat(23) { g.tick() }
+        assertEquals(43, g.enemies.first { it.id == 1 }.hp)
+
+        // Cycle back to FIRST.
+        assertEquals(TowerDefenseGame.TARGET_FIRST, g.cycleTargeting(cell(5, 1)))
+    }
+
+    @Test
+    fun `healers mend their most damaged neighbour in range`() {
+        // Restored at tick 9 so the first tick is the pulse tick (10).
+        val g = TowerDefenseGame().apply {
+            restore(
+                "v1|1000|20|0|5|0|5|1|9||" +
+                    // healer at (3,0); patient at (4,0) in range; far one at (1,3).
+                    "1,4,50,50,3000,0,0;2,0,50,20,4000,0,0;3,0,50,10,10000,0,0|",
+            )
+        }
+        assertTrue(g.build(TowerDefenseGame.GUN, cell(0, 9))) // no interference
+        g.tick()
+        // Wave 5 heal amount 3+5/2 = 5 tops up the near, most damaged enemy.
+        assertEquals(25, g.enemies.first { it.id == 2 }.hp)
+        // The enemy beyond HEAL_RANGE is untouched.
+        assertEquals(10, g.enemies.first { it.id == 3 }.hp)
+        assertTrue(g.effects.any { it.kind == TowerDefenseGame.EFFECT_HEAL })
+    }
+
+    @Test
+    fun `shielders absorb damage before their hp drops`() {
+        // Stationary shielder in gun range, wave 5 → 20 shield.
+        val g = TowerDefenseGame().apply {
+            restore("v1|1000|20|0|5|0|5|1|0||1,5,50,50,1000,0,0|")
+        }
+        assertTrue(g.build(TowerDefenseGame.GUN, cell(2, 1)))
+        g.tick()
+        // First 2-damage shot is fully absorbed by the shield.
+        assertEquals(18, g.enemies.first().shield)
+        assertEquals(50, g.enemies.first().hp)
+        // The gun re-fires every 9 ticks; 12 shots by tick 100 deal 24 damage.
+        repeat(99) { g.tick() }
+        assertEquals(0, g.enemies.first().shield)
+        assertEquals(46, g.enemies.first().hp)
+    }
+
+    @Test
+    fun `starting a wave mid-wave rushes the next one for a bonus`() {
+        val g = gameWithMoney(500)
+        assertTrue(g.build(TowerDefenseGame.GUN, cell(1, 1)))
+        val before = g.money
+        assertTrue(g.startWave())
+        assertEquals(1, g.wave)
+        repeat(10) { g.tick() } // enemies on the board now
+        assertTrue(g.waveInProgress)
+        val during = g.money
+        // Rushing wave 2 pays earlySendBonus(2) = 21 and queues its spawns.
+        assertTrue(g.startWave())
+        assertEquals(2, g.wave)
+        assertEquals(during + TowerDefenseGame.earlySendBonus(2), g.money)
+        assertEquals(before + 21, g.money)
+        assertEquals(TowerDefenseGame.waveKinds(3).size, g.nextWaveEnemyCount)
+    }
+
+    @Test
+    fun `kills are attributed to towers and counted per wave`() {
+        // A stationary 7-hp normal dies to a single cannon shot (damage 7).
+        val g = TowerDefenseGame().apply {
+            restore("v1|1000|20|0|0|0|0|1|0||1,0,7,7,1000,0,0|")
+        }
+        assertTrue(g.build(TowerDefenseGame.CANNON, cell(2, 1)))
+        val before = g.money
+        g.tick()
+        assertEquals(1, g.waveKills)
+        assertEquals(9, g.waveBounty)
+        assertEquals(before + 9, g.money)
+        assertEquals(1, g.towers.first().kills)
+        assertTrue(g.effects.any { it.kind == TowerDefenseGame.EFFECT_DEATH })
+        assertTrue(g.enemies.isEmpty())
+    }
+
+    /**
+     * Balance regression: a disciplined but greedy build — two opening guns,
+     * an early frost, cannon/Tesla cores, upgrades in priority order — must
+     * survive all 20 waves with a few lives to spare. This pins the wave HP
+     * curve, bounties, healer/shielder tuning and the level-4 upgrade ceiling
+     * together; if it fails, the economy or enemy stats drifted.
+     */
+    @Test
+    fun `a disciplined greedy build survives all twenty waves`() {
+        val g = TowerDefenseGame()
+        fun c(col: Int, row: Int) = row * TowerDefenseGame.COLS + col
+        val plan = mutableListOf<() -> Boolean>(
+            { g.build(TowerDefenseGame.GUN, c(3, 1)) },
+            { g.build(TowerDefenseGame.GUN, c(2, 3)) },
+            { g.upgrade(c(3, 1)) },
+            { g.upgrade(c(2, 3)) },
+            { g.build(TowerDefenseGame.FROST, c(5, 3)) },
+            { g.upgrade(c(5, 3)) },
+            { g.build(TowerDefenseGame.CANNON, c(5, 6)) },
+            { g.upgrade(c(5, 6)) },
+            { g.upgrade(c(3, 1)) },
+            { g.build(TowerDefenseGame.TESLA, c(4, 6)) },
+            { g.upgrade(c(4, 6)) },
+            { g.build(TowerDefenseGame.GUN, c(2, 8)) },
+            { g.upgrade(c(2, 8)) },
+            { g.upgrade(c(5, 6)) },
+            { g.upgrade(c(2, 3)) },
+            { g.build(TowerDefenseGame.FROST, c(4, 8)) },
+            { g.upgrade(c(4, 8)) },
+            { g.upgrade(c(3, 1)) },
+            { g.build(TowerDefenseGame.CANNON, c(5, 5)) },
+            { g.upgrade(c(5, 5)) },
+            { g.build(TowerDefenseGame.GUN, c(6, 8)) },
+            { g.upgrade(c(6, 8)) },
+            { g.upgrade(c(5, 3)) },
+            { g.upgrade(c(2, 8)) },
+            { g.upgrade(c(4, 6)) },
+            { g.upgrade(c(2, 3)) },
+            { g.build(TowerDefenseGame.GUN, c(6, 3)) },
+            { g.upgrade(c(4, 6)) },
+            { g.upgrade(c(5, 6)) },
+            { g.build(TowerDefenseGame.TESLA, c(0, 1)) },
+            { g.upgrade(c(0, 1)) },
+            { g.build(TowerDefenseGame.TESLA, c(1, 1)) },
+            { g.upgrade(c(1, 1)) },
+            { g.build(TowerDefenseGame.CANNON, c(7, 5)) },
+            { g.upgrade(c(7, 5)) },
+            { g.build(TowerDefenseGame.GUN, c(0, 2)) },
+            { g.upgrade(c(0, 2)) },
+            { g.build(TowerDefenseGame.CANNON, c(1, 5)) },
+            { g.upgrade(c(1, 5)) },
+            { g.build(TowerDefenseGame.TESLA, c(2, 1)) },
+            { g.upgrade(c(2, 1)) },
+            { g.build(TowerDefenseGame.TESLA, c(2, 9)) },
+            { g.upgrade(c(2, 9)) },
+            { g.build(TowerDefenseGame.GUN, c(0, 3)) },
+            { g.upgrade(c(0, 3)) },
+            { g.build(TowerDefenseGame.GUN, c(5, 0)) },
+            { g.upgrade(c(5, 0)) },
+            { g.build(TowerDefenseGame.CANNON, c(7, 3)) },
+            { g.upgrade(c(7, 3)) },
+            { g.build(TowerDefenseGame.GUN, c(2, 5)) },
+            { g.upgrade(c(2, 5)) },
+            { g.build(TowerDefenseGame.GUN, c(7, 6)) },
+            { g.upgrade(c(7, 6)) },
+            { g.build(TowerDefenseGame.GUN, c(5, 1)) },
+            { g.upgrade(c(5, 1)) },
+            { g.upgrade(c(6, 8)) },
+            { g.upgrade(c(6, 3)) },
+            { g.upgrade(c(5, 5)) },
+            { g.upgrade(c(0, 1)) },
+            { g.upgrade(c(1, 1)) },
+            { g.upgrade(c(7, 5)) },
+            { g.upgrade(c(5, 3)) },
+            { g.upgrade(c(4, 8)) },
+            { g.upgrade(c(0, 2)) },
+            { g.upgrade(c(0, 1)) },
+            { g.upgrade(c(1, 1)) },
+            { g.upgrade(c(7, 5)) },
+            { g.upgrade(c(1, 5)) },
+            { g.upgrade(c(2, 1)) },
+            { g.upgrade(c(4, 6)) },
+            { g.upgrade(c(2, 8)) },
+            { g.upgrade(c(6, 8)) },
+            { g.upgrade(c(3, 1)) },
+            { g.upgrade(c(2, 3)) },
+            { g.upgrade(c(5, 6)) },
+            { g.upgrade(c(4, 6)) },
+            { g.upgrade(c(5, 3)) },
+            { g.upgrade(c(5, 5)) },
+            { g.upgrade(c(2, 8)) },
+            { g.upgrade(c(4, 8)) },
+            { g.upgrade(c(6, 8)) },
+            { g.upgrade(c(6, 3)) },
+            { g.upgrade(c(0, 1)) },
+            { g.upgrade(c(1, 1)) },
+            { g.upgrade(c(7, 5)) },
+            { g.upgrade(c(0, 2)) },
+            { g.upgrade(c(1, 5)) },
+            { g.upgrade(c(2, 1)) },
+            { g.upgrade(c(2, 9)) },
+            { g.upgrade(c(0, 3)) },
+            { g.upgrade(c(5, 0)) },
+            { g.upgrade(c(7, 3)) },
+            { g.upgrade(c(2, 5)) },
+            { g.upgrade(c(7, 6)) },
+            { g.upgrade(c(5, 1)) },
+        )
+
+        fun spend() {
+            while (true) {
+                val i = plan.indexOfFirst { it() }
+                if (i == -1) break
+                plan.removeAt(i)
+            }
+        }
+
+        spend()
+        for (wave in 1..TowerDefenseGame.FINAL_WAVE) {
+            assertTrue(g.startWave())
+            var guard = 0
+            while (g.waveInProgress && guard < 20000) {
+                g.tick()
+                guard++
+            }
+            assertFalse("wave $wave must end deterministically", g.waveInProgress)
+            if (g.isOver) break
+            spend()
+        }
+        assertEquals(TowerDefenseGame.STATUS_WON, g.status)
+        assertTrue("final wave must leave a few lives, was ${g.lives}", g.lives >= 5)
     }
 }

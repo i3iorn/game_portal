@@ -30,6 +30,12 @@ class TowerDefenseGame {
     class Tower(val type: Int, val cell: Int, var level: Int = 1) {
         var cooldown = 0
             internal set
+        /** Targeting mode: TARGET_FIRST / TARGET_STRONG / TARGET_LAST. */
+        var targeting = TARGET_FIRST
+            internal set
+        /** Enemies this tower has killed. */
+        var kills = 0
+            internal set
     }
 
     /** One enemy walking the path. [progress] is the float index along it. */
@@ -50,11 +56,29 @@ class TowerDefenseGame {
             internal set
         var slowTicks = 0
             internal set
+        /** Remaining shield absorption (shielders). */
+        var shield = 0
+            internal set
+        /** Ticks left to draw the hit flash (0 = none). */
+        var flash = 0
+            internal set
+        /** Damage taken this tick; the UI shows it as a floating number. */
+        var pendingDamage = 0
+            internal set
     }
 
     /** Tracer effect for the UI; decays over two ticks. */
     class Shot(val fromCell: Int, val toCell: Int) {
         var life = 2
+            internal set
+    }
+
+    /**
+     * Transient visual event for the UI: death poofs, heal pulses and
+     * floating damage numbers. Never saved; capped at [MAX_EFFECTS].
+     */
+    class Effect(val kind: Int, val x: Float, val y: Float, val text: String) {
+        var life = 3
             internal set
     }
 
@@ -80,15 +104,34 @@ class TowerDefenseGame {
         const val TESLA = 3
 
         /** Levels 1..[MAX_TOWER_LEVEL]; upgrades raise damage and range. */
-        const val MAX_TOWER_LEVEL = 3
+        const val MAX_TOWER_LEVEL = 4
 
         /** How many enemies a Tesla arc can hit per shot. */
         const val TESLA_CHAIN = 3
+
+        /** Targeting modes, cycled per tower in the UI. */
+        const val TARGET_FIRST = 0
+        const val TARGET_STRONG = 1
+        const val TARGET_LAST = 2
 
         const val ENEMY_NORMAL = 0
         const val ENEMY_FAST = 1
         const val ENEMY_TANK = 2
         const val ENEMY_BOSS = 3
+        const val ENEMY_HEALER = 4
+        const val ENEMY_SHIELDER = 5
+
+        /** Healers pulse every [HEAL_INTERVAL] ticks within [HEAL_RANGE] cells. */
+        const val HEAL_INTERVAL = 10L
+        const val HEAL_RANGE = 2f
+
+        /** Effect kinds for the transient [Effect] list. */
+        const val EFFECT_DEATH = 0
+        const val EFFECT_HEAL = 1
+        const val EFFECT_DAMAGE = 2
+
+        /** Hard cap on live effects so the draw cost stays bounded. */
+        const val MAX_EFFECTS = 48
 
         val TOWERS: List<TowerType> = listOf(
             TowerType(GUN, "Gun", 40, 2, 8, 1.7f),
@@ -99,10 +142,11 @@ class TowerDefenseGame {
 
         fun towerType(id: Int): TowerType = TOWERS[id]
 
-        /** Damage of a [level]-tower of [type]. L2 +50%, L3 doubled. */
+        /** Damage of a [level]-tower of [type]. L2 +50%, L3 doubled, L4 tripled. */
         fun damageOf(type: Int, level: Int): Int = when (level) {
             2 -> (TOWERS[type].damage * 3 + 1) / 2
             3 -> TOWERS[type].damage * 2
+            4 -> TOWERS[type].damage * 3
             else -> TOWERS[type].damage
         }
 
@@ -159,11 +203,13 @@ class TowerDefenseGame {
 
         /** hp of one enemy of [kind] in wave [n] (1-based). Deterministic. */
         fun enemyHp(kind: Int, n: Int): Int {
-            val base = 14.0 * 1.13.pow((n - 1).toDouble())
+            val base = 14.0 * 1.125.pow((n - 1).toDouble())
             val factor = when (kind) {
                 ENEMY_FAST -> 0.7
                 ENEMY_TANK -> 2.6
                 ENEMY_BOSS -> 10.0
+                ENEMY_HEALER -> 1.2
+                ENEMY_SHIELDER -> 1.5
                 else -> 1.0
             }
             return (base * factor).toInt().coerceAtLeast(1)
@@ -173,33 +219,50 @@ class TowerDefenseGame {
             ENEMY_FAST -> 0.12f
             ENEMY_TANK -> 0.05f
             ENEMY_BOSS -> 0.045f
+            ENEMY_HEALER -> 0.055f
+            ENEMY_SHIELDER -> 0.05f
             else -> 0.07f
         }
 
         fun enemyBounty(kind: Int): Int = when (kind) {
-            ENEMY_FAST -> 10
-            ENEMY_TANK -> 22
-            ENEMY_BOSS -> 60
-            else -> 8
+            ENEMY_FAST -> 11
+            ENEMY_TANK -> 24
+            ENEMY_BOSS -> 70
+            ENEMY_HEALER -> 20
+            ENEMY_SHIELDER -> 22
+            else -> 9
         }
 
         /** Lives lost when this enemy reaches the exit. */
         fun enemyLivesCost(kind: Int): Int = when (kind) {
             ENEMY_TANK -> 2
             ENEMY_BOSS -> 5
+            ENEMY_HEALER -> 2
+            ENEMY_SHIELDER -> 2
             else -> 1
         }
 
-        /** Kind order of enemies in wave [n]; fasts and tanks interleaved. */
+        /** Shield absorption a fresh [kind] enemy carries in wave [n]. */
+        fun enemyShield(kind: Int, n: Int): Int =
+            if (kind == ENEMY_SHIELDER) 10 + 2 * n else 0
+
+        /** Coins for rushing wave [n] while another wave is on the board. */
+        fun earlySendBonus(n: Int): Int = 15 + 3 * n
+
+        /** Kind order of enemies in wave [n]; specials interleaved. */
         fun waveKinds(n: Int): List<Int> {
             if (n < 1 || n > FINAL_WAVE) return emptyList()
             val normals = 6 + n
             val fasts = if (n >= 3) n / 2 else 0
             val tanks = if (n >= 5) n / 3 else 0
+            val healers = if (n >= 7) n / 4 else 0
+            val shielders = if (n >= 9) n / 5 else 0
             val result = mutableListOf<Int>()
             repeat(normals) { result.add(ENEMY_NORMAL) }
             repeat(fasts) { f -> result.add(minOf(1 + f * 2, result.size), ENEMY_FAST) }
             repeat(tanks) { t -> result.add(minOf(3 + t * 4, result.size), ENEMY_TANK) }
+            repeat(healers) { h -> result.add(minOf(5 + h * 5, result.size), ENEMY_HEALER) }
+            repeat(shielders) { s -> result.add(minOf(4 + s * 6, result.size), ENEMY_SHIELDER) }
             if (n % 5 == 0) result.add(ENEMY_BOSS)
             return result
         }
@@ -228,11 +291,19 @@ class TowerDefenseGame {
     private val enemyList = mutableListOf<Enemy>()
     private val towerList = mutableListOf<Tower>()
     private val shotList = mutableListOf<Shot>()
+    private val effectList = mutableListOf<Effect>()
+
+    /** Kills and coins earned during the current (or last) wave; not saved. */
+    var waveKills = 0
+        private set
+    var waveBounty = 0
+        private set
 
     val tickNumber: Long get() = tickCount
     val enemies: List<Enemy> get() = enemyList
     val towers: List<Tower> get() = towerList
     val shots: List<Shot> get() = shotList
+    val effects: List<Effect> get() = effectList
 
     /** True while the current wave still has spawns coming or live enemies. */
     val waveInProgress: Boolean get() = pendingSpawns.isNotEmpty() || enemyList.isNotEmpty()
@@ -240,12 +311,25 @@ class TowerDefenseGame {
     /** Number of enemies the next unsent wave will contain (0 when finished). */
     val nextWaveEnemyCount: Int get() = waveKinds(wave + 1).size
 
-    /** Starts wave [wave + 1]; fails while a wave is on the board or finished. */
+    /**
+     * Starts wave [wave + 1]; fails once finished. Calling it mid-wave rushes
+     * the next wave early for an [earlySendBonus]: unspawned enemies of the
+     * current wave are skipped and both waves share the board.
+     */
     fun startWave(): Boolean {
-        if (isOver || waveInProgress || wave >= FINAL_WAVE) return false
+        if (isOver || wave >= FINAL_WAVE) return false
+        val early = waveInProgress
         wave++
         pendingSpawns.clear()
+        waveKills = 0
+        waveBounty = 0
         waveKinds(wave).forEach { pendingSpawns.addLast(it) }
+        if (early) {
+            val bonus = earlySendBonus(wave)
+            money += bonus
+            score += bonus
+            waveBounty += bonus
+        }
         return true
     }
 
@@ -288,7 +372,8 @@ class TowerDefenseGame {
         if (pendingSpawns.isNotEmpty() && tickCount % SPAWN_INTERVAL_TICKS == 0L) {
             val kind = pendingSpawns.removeFirst()
             enemyList.add(
-                Enemy(nextId++, kind, enemyHp(kind, wave), enemySpeed(kind), enemyBounty(kind), enemyLivesCost(kind)),
+                Enemy(nextId++, kind, enemyHp(kind, wave), enemySpeed(kind), enemyBounty(kind), enemyLivesCost(kind))
+                    .also { it.shield = enemyShield(kind, wave) },
             )
         }
 
@@ -306,34 +391,73 @@ class TowerDefenseGame {
         }
         enemyList.removeAll(escaped)
 
+        // Healers pulse on a fixed cadence, mending the most damaged
+        // neighbour in range — kill them first or waves grind on forever.
+        if (tickCount % HEAL_INTERVAL == 0L) {
+            for (healer in enemyList.filter { it.kind == ENEMY_HEALER }) {
+                val (hx, hy) = positionAtProgress(healer.progress)
+                var target: Enemy? = null
+                var bestMissing = 0
+                for (other in enemyList) {
+                    if (other === healer) continue
+                    val missing = other.maxHp - other.hp
+                    if (missing <= bestMissing) continue
+                    val (ox, oy) = positionAtProgress(other.progress)
+                    val dx = ox - hx
+                    val dy = oy - hy
+                    if (dx * dx + dy * dy <= HEAL_RANGE * HEAL_RANGE) {
+                        target = other
+                        bestMissing = missing
+                    }
+                }
+                val patient = target
+                if (patient != null) {
+                    patient.hp = minOf(patient.maxHp, patient.hp + 3 + wave / 2)
+                    addEffect(EFFECT_HEAL, hx, hy, "")
+                }
+            }
+        }
+
         // Towers fire at the leading enemy in range; Tesla arcs chain to the
-        // leading [TESLA_CHAIN] enemies in range at once.
+        // leading [TESLA_CHAIN] enemies in range at once. The per-tower
+        // targeting mode reorders the pool: first (default), strongest, last.
         for (tower in towerList) {
             if (tower.cooldown > 0) {
                 tower.cooldown--
                 continue
             }
-            val targets = enemyList
-                .filter { distance(tower.cell, it) <= rangeOf(tower.type, tower.level) }
-                .sortedByDescending { it.progress }
-                .take(if (tower.type == TESLA) TESLA_CHAIN else 1)
-            if (targets.isEmpty()) continue
+            val range = rangeOf(tower.type, tower.level)
+            val pool = enemyList.filter { distance(tower.cell, it) <= range }
+            if (pool.isEmpty()) continue
+            val ordered = when (tower.targeting) {
+                TARGET_STRONG -> pool.sortedByDescending { it.hp }
+                TARGET_LAST -> pool.sortedBy { it.progress }
+                else -> pool.sortedByDescending { it.progress }
+            }
+            val targets = ordered.take(if (tower.type == TESLA) TESLA_CHAIN else 1)
             val damage = damageOf(tower.type, tower.level)
             val slowTicks = slowTicksOf(tower.type, tower.level)
             tower.cooldown = TOWERS[tower.type].cooldownTicks
             for (target in targets) {
                 shotList.add(Shot(tower.cell, cellAtProgress(target.progress)))
-                target.hp -= damage
+                target.pendingDamage += dealDamage(target, damage)
+                target.flash = 3
                 if (slowTicks > 0) target.slowTicks = maxOf(target.slowTicks, slowTicks)
-                if (target.hp <= 0) {
-                    enemyList.remove(target)
-                    money += target.bounty
-                    score += target.bounty
-                }
+                if (target.hp <= 0) killEnemy(target, tower)
             }
         }
 
+        // Decay flashes, emit floating damage numbers, age effects.
+        for (enemy in enemyList) {
+            if (enemy.pendingDamage > 0) {
+                val (ex, ey) = positionAtProgress(enemy.progress)
+                addEffect(EFFECT_DAMAGE, ex, ey, enemy.pendingDamage.toString())
+                enemy.pendingDamage = 0
+            }
+            if (enemy.flash > 0) enemy.flash--
+        }
         shotList.removeAll { it.life-- <= 0 }
+        effectList.removeAll { it.life-- <= 0 }
 
         // Wave clear: pay the bonus once, or win when the last wave is done.
         if (pendingSpawns.isEmpty() && enemyList.isEmpty() && wave > 0) {
@@ -342,7 +466,7 @@ class TowerDefenseGame {
                 score += lives * 50
             } else if (bonusPaidFor < wave) {
                 bonusPaidFor = wave
-                val bonus = 25 + 2 * wave
+                val bonus = 30 + 3 * wave
                 money += bonus
                 score += bonus
             }
@@ -351,6 +475,42 @@ class TowerDefenseGame {
             lives = 0
             status = STATUS_LOST
         }
+    }
+
+    /** Applies [damage] minus shield absorption; returns the hp actually lost. */
+    private fun dealDamage(enemy: Enemy, damage: Int): Int {
+        var dealt = damage
+        if (enemy.shield > 0) {
+            val absorbed = minOf(enemy.shield, dealt)
+            enemy.shield -= absorbed
+            dealt -= absorbed
+        }
+        enemy.hp -= dealt
+        return dealt
+    }
+
+    private fun killEnemy(enemy: Enemy, tower: Tower) {
+        enemyList.remove(enemy)
+        money += enemy.bounty
+        score += enemy.bounty
+        waveKills++
+        waveBounty += enemy.bounty
+        tower.kills++
+        val (ex, ey) = positionAtProgress(enemy.progress)
+        addEffect(EFFECT_DEATH, ex, ey, "")
+    }
+
+    /** Records a transient UI effect, dropping the oldest past the cap. */
+    private fun addEffect(kind: Int, x: Float, y: Float, text: String) {
+        if (effectList.size >= MAX_EFFECTS) effectList.removeAt(0)
+        effectList.add(Effect(kind, x, y, text).also { it.life = if (kind == EFFECT_HEAL) 2 else 3 })
+    }
+
+    /** Cycles the targeting mode of the tower on [cell]; returns the new mode. */
+    fun cycleTargeting(cell: Int): Int {
+        val tower = towerList.firstOrNull { it.cell == cell } ?: return TARGET_FIRST
+        tower.targeting = (tower.targeting + 1) % 3
+        return tower.targeting
     }
 
     /** Float (col,row) of the enemy's current position, in cell units. */
@@ -406,15 +566,18 @@ class TowerDefenseGame {
         enemyList.clear()
         towerList.clear()
         shotList.clear()
+        effectList.clear()
+        waveKills = 0
+        waveBounty = 0
     }
 
     /** Full-state snapshot for autosave; [restore] accepts exactly this format. */
     fun save(): String {
         val towers = towerList.joinToString(";") {
-            "${it.type},${it.cell},${it.cooldown},${it.level}"
+            "${it.type},${it.cell},${it.cooldown},${it.level},${it.targeting},${it.kills}"
         }
         val enemies = enemyList.joinToString(";") {
-            "${it.id},${it.kind},${it.maxHp},${it.hp},${(it.progress * 1000).toInt()},${(it.speed * 1000).toInt()},${it.slowTicks}"
+            "${it.id},${it.kind},${it.maxHp},${it.hp},${(it.progress * 1000).toInt()},${(it.speed * 1000).toInt()},${it.slowTicks},${it.shield}"
         }
         val pending = pendingSpawns.joinToString(";")
         return listOf(
@@ -425,8 +588,8 @@ class TowerDefenseGame {
 
     /**
      * Restores a snapshot produced by [save]; throws on malformed input.
-     * Accepts both the current v2 format (towers carry a level) and the older
-     * v1 beta format (levels default to 1).
+     * Accepts v2 (towers with level/targeting/kills, enemies with a shield),
+     * short v2 saves that predate those fields, and the v1 beta format.
      */
     fun restore(state: String) {
         val parts = state.split("|")
@@ -458,13 +621,25 @@ class TowerDefenseGame {
             }
             val level = if (v2 && f.size > 3) f[3].toInt() else 1
             require(level in 1..MAX_TOWER_LEVEL) { "Malformed tower defence save" }
-            towerList.add(Tower(type, cell, level).also { it.cooldown = f[2].toInt() })
+            val targeting = if (v2 && f.size > 4) f[4].toInt() else TARGET_FIRST
+            require(targeting in TARGET_FIRST..TARGET_LAST) { "Malformed tower defence save" }
+            val kills = if (v2 && f.size > 5) f[5].toInt() else 0
+            require(kills >= 0) { "Malformed tower defence save" }
+            towerList.add(
+                Tower(type, cell, level).also {
+                    it.cooldown = f[2].toInt()
+                    it.targeting = targeting
+                    it.kills = kills
+                },
+            )
         }
         enemyList.clear()
         parts[10].split(";").filter { it.isNotEmpty() }.forEach { seg ->
             val f = seg.split(",")
             val kind = f[1].toInt()
-            require(kind in ENEMY_NORMAL..ENEMY_BOSS) { "Malformed tower defence save" }
+            require(kind in ENEMY_NORMAL..ENEMY_SHIELDER) { "Malformed tower defence save" }
+            val shield = if (f.size > 7) f[7].toInt() else enemyShield(kind, restoredWave)
+            require(shield >= 0) { "Malformed tower defence save" }
             enemyList.add(
                 Enemy(f[0].toInt(), kind, f[2].toInt(), f[5].toInt() / 1000f, enemyBounty(kind), enemyLivesCost(kind))
                     .also {
@@ -472,10 +647,14 @@ class TowerDefenseGame {
                         it.progress = f[4].toInt() / 1000f
                         it.prevProgress = it.progress
                         it.slowTicks = f[6].toInt()
+                        it.shield = shield
                     },
             )
         }
         pendingSpawns.clear()
         parts[11].split(";").filter { it.isNotEmpty() }.forEach { pendingSpawns.addLast(it.toInt()) }
+        effectList.clear()
+        waveKills = 0
+        waveBounty = 0
     }
 }

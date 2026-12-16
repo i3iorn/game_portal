@@ -1,6 +1,7 @@
 package com.micro.gameportal
 
 import android.app.Activity
+import android.graphics.Paint
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
@@ -64,6 +65,8 @@ private val ENEMY_NORMAL_COLOR = Color(0xFFD0604C)
 private val ENEMY_FAST_COLOR = Color(0xFF58A05F)
 private val ENEMY_TANK_COLOR = Color(0xFF8A6BBE)
 private val ENEMY_BOSS_COLOR = Color(0xFF30303A)
+private val ENEMY_HEALER_COLOR = Color(0xFF63B8A0)
+private val ENEMY_SHIELDER_COLOR = Color(0xFFA9B7C6)
 private val TOWER_TESLA_COLOR = Color(0xFFE0B34C)
 private val HP_GOOD = Color(0xFF7BC96F)
 private val HP_BAD = Color(0xFFD0604C)
@@ -110,6 +113,12 @@ class TowerDefenseHolder(initial: TowerDefenseGame) {
         val ok = game.upgrade(cell)
         if (ok) version++
         return ok
+    }
+
+    fun cycleTargeting(cell: Int): Int {
+        val mode = game.cycleTargeting(cell)
+        version++
+        return mode
     }
 
     fun startWave(): Boolean {
@@ -164,6 +173,7 @@ class TowerDefenseActivity : ComponentActivity() {
                     TowerDefenseScreen(
                         holder = holder,
                         palette = palette,
+                        settings = settings,
                         showHint = !settings.hintSeen("td"),
                         bestText = {
                             val bestWave = scores.best("best_wave")?.toInt()
@@ -230,6 +240,7 @@ class TowerDefenseActivity : ComponentActivity() {
 private fun TowerDefenseScreen(
     holder: TowerDefenseHolder,
     palette: Palette,
+    settings: GameSettings,
     showHint: Boolean,
     bestText: () -> String,
     onGameOver: () -> Unit,
@@ -242,7 +253,13 @@ private fun TowerDefenseScreen(
     var selectedType by remember { mutableStateOf<Int?>(null) }
     var sellCell by remember { mutableStateOf<Int?>(null) }
     var showConfirmNewGame by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var boardSize by remember { mutableStateOf(IntSize.Zero) }
+    // Game settings are read once here; the dialog toggles update them live
+    // (and persist via GameSettings for the next session).
+    var autoStart by remember { mutableStateOf(settings.tdAutoStart) }
+    var showEffects by remember { mutableStateOf(settings.tdEffects) }
+    var showDamageNumbers by remember { mutableStateOf(settings.tdDamageNumbers) }
     val context = LocalContext.current
     // Subscribe this scope to game mutations so the HUD/board re-read below.
     @Suppress("UNUSED_EXPRESSION")
@@ -253,6 +270,7 @@ private fun TowerDefenseScreen(
     LaunchedEffect(holder) {
         var last = -1L
         var acc = 0L
+        var clearFrames = 0
         while (true) {
             withFrameMillis { now ->
                 if (last < 0) last = now
@@ -271,6 +289,17 @@ private fun TowerDefenseScreen(
                 // positions every frame instead of stepping once per tick.
                 holder.renderAlpha = (acc.toFloat() / TICK_MS).coerceIn(0f, 1f)
             }
+            // Optional auto-start: fire the next wave ~2s after a clear so
+            // there is still time to build between waves. Wave 1 stays manual
+            // so a fresh game waits for the player.
+            if (autoStart && holder.running && !holder.game.isOver &&
+                !holder.game.waveInProgress &&
+                holder.game.wave in 1 until TowerDefenseGame.FINAL_WAVE
+            ) {
+                if (++clearFrames >= 120) holder.startWave()
+            } else {
+                clearFrames = 0
+            }
             if (holder.game.isOver && !holder.overlayHandled) onGameOver()
         }
     }
@@ -282,7 +311,8 @@ private fun TowerDefenseScreen(
             "Victory — all ${TowerDefenseGame.FINAL_WAVE} waves survived!$best"
         game.isOver -> "Base destroyed on wave ${game.wave}$best"
         game.waveInProgress -> "Wave ${game.wave} in progress — ${game.enemies.size} enemies"
-        game.wave > 0 -> "Wave ${game.wave} cleared · next: ${game.nextWaveEnemyCount} enemies"
+        game.wave > 0 -> "Wave ${game.wave} cleared · ${game.waveKills} kills · " +
+            "+${game.waveBounty} coins · next: ${game.nextWaveEnemyCount}"
         else -> "Build towers, then send wave 1$best"
     }
 
@@ -375,7 +405,7 @@ private fun TowerDefenseScreen(
                     // instead of stepping once per 100ms tick.
                     @Suppress("UNUSED_EXPRESSION") holder.version
                     @Suppress("UNUSED_EXPRESSION") holder.renderAlpha
-                    drawBoard(holder, palette, sellCell)
+                    drawBoard(holder, palette, sellCell, showEffects, showDamageNumbers)
                 }
             }
         }
@@ -389,7 +419,12 @@ private fun TowerDefenseScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GameButton(
-                    if (game.waveInProgress) "Wave ${game.wave}…" else "Send wave ${game.wave + 1}",
+                    when {
+                        game.waveInProgress && game.wave < TowerDefenseGame.FINAL_WAVE ->
+                            "Send wave ${game.wave + 1} +${TowerDefenseGame.earlySendBonus(game.wave + 1)}"
+                        game.waveInProgress -> "Wave ${game.wave}…"
+                        else -> "Send wave ${game.wave + 1}"
+                    },
                     palette,
                     {
                         holder.startWave()
@@ -397,7 +432,7 @@ private fun TowerDefenseScreen(
                     },
                     size = GameButtonSize.MEDIUM,
                     quiet = true,
-                    enabled = !game.isOver && !game.waveInProgress && game.wave < TowerDefenseGame.FINAL_WAVE,
+                    enabled = !game.isOver && game.wave < TowerDefenseGame.FINAL_WAVE,
                 )
                 GameButton(
                     if (holder.running) "Pause" else "Resume",
@@ -438,7 +473,25 @@ private fun TowerDefenseScreen(
                 }
             }
             Spacer(modifier = Modifier.height(GameThemeSpec.spaceSm))
-            GameButton("New game", palette, { showConfirmNewGame = true }, quiet = true, size = GameButtonSize.COMPACT)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceSm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GameButton(
+                    "Settings",
+                    palette,
+                    { showSettings = true },
+                    quiet = true,
+                    size = GameButtonSize.COMPACT,
+                )
+                GameButton(
+                    "New game",
+                    palette,
+                    { showConfirmNewGame = true },
+                    quiet = true,
+                    size = GameButtonSize.COMPACT,
+                )
+            }
         }
 
         sellCell?.let { cellIndex ->
@@ -460,7 +513,7 @@ private fun TowerDefenseScreen(
                         Text(
                             "Damage ${TowerDefenseGame.damageOf(tower.type, tower.level)} · " +
                                 "Range ${TowerDefenseGame.rangeOf(tower.type, tower.level)} · " +
-                                "Sell refunds $refund coins.",
+                                "Kills ${tower.kills} · Sell refunds $refund coins.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color(palette.textDim),
                             modifier = Modifier.padding(vertical = GameThemeSpec.spaceMd),
@@ -485,17 +538,6 @@ private fun TowerDefenseScreen(
                             verticalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceSm),
                         ) {
                             GameButton(
-                                "Sell +$refund",
-                                palette,
-                                {
-                                    holder.sell(cellIndex)
-                                    Feedback.play(context, Feedback.Sound.UNDO)
-                                    closeMenu()
-                                },
-                                size = GameButtonSize.COMPACT,
-                                colors = insetGameButtonColors(palette),
-                            )
-                            GameButton(
                                 if (maxed) "Max level" else "Upgrade $upgradeCost",
                                 palette,
                                 {
@@ -508,6 +550,25 @@ private fun TowerDefenseScreen(
                                 },
                                 size = GameButtonSize.COMPACT,
                                 enabled = !maxed && game.money >= upgradeCost,
+                            )
+                            GameButton(
+                                "Target: ${targetingLabel(tower.targeting)}",
+                                palette,
+                                { holder.cycleTargeting(cellIndex) },
+                                size = GameButtonSize.COMPACT,
+                                quiet = true,
+                                colors = insetGameButtonColors(palette),
+                            )
+                            GameButton(
+                                "Sell +$refund",
+                                palette,
+                                {
+                                    holder.sell(cellIndex)
+                                    Feedback.play(context, Feedback.Sound.UNDO)
+                                    closeMenu()
+                                },
+                                size = GameButtonSize.COMPACT,
+                                colors = insetGameButtonColors(palette),
                             )
                             GameButton(
                                 "Close",
@@ -536,7 +597,76 @@ private fun TowerDefenseScreen(
                 palette = palette,
             )
         }
+        if (showSettings) {
+            val closeSettings = { showSettings = false }
+            BackHandler(onBack = closeSettings)
+            ModalScrim(visible = true, onDismiss = closeSettings) {
+                ModalCard(palette) {
+                    Text(
+                        "Tower Defense settings",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color(palette.text),
+                    )
+                    ToggleRow(palette, "Auto-start waves", autoStart) { on ->
+                        autoStart = on
+                        settings.tdAutoStart = on
+                    }
+                    ToggleRow(palette, "Visual effects", showEffects) { on ->
+                        showEffects = on
+                        settings.tdEffects = on
+                    }
+                    ToggleRow(palette, "Damage numbers", showDamageNumbers) { on ->
+                        showDamageNumbers = on
+                        settings.tdDamageNumbers = on
+                    }
+                    Text(
+                        "Auto-start sends each wave as soon as the board clears " +
+                            "(wave 1 stays manual). Visual effects can be turned " +
+                            "off on slower devices.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(palette.textDim),
+                        modifier = Modifier.padding(top = GameThemeSpec.spaceMd),
+                    )
+                    GameButton(
+                        "Close",
+                        palette,
+                        closeSettings,
+                        modifier = Modifier.padding(top = GameThemeSpec.spaceMd),
+                    )
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun ToggleRow(palette: Palette, label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = GameThemeSpec.spaceMd),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color(palette.text),
+            modifier = Modifier.weight(1f),
+        )
+        GameButton(
+            if (value) "On" else "Off",
+            palette,
+            { onChange(!value) },
+            size = GameButtonSize.COMPACT,
+            quiet = !value,
+        )
+    }
+}
+
+private fun targetingLabel(mode: Int): String = when (mode) {
+    TowerDefenseGame.TARGET_STRONG -> "Strongest"
+    TowerDefenseGame.TARGET_LAST -> "Last"
+    else -> "First"
 }
 
 @Composable
@@ -555,6 +685,8 @@ private fun DrawScope.drawBoard(
     holder: TowerDefenseHolder,
     palette: Palette,
     sellCell: Int?,
+    showEffects: Boolean,
+    showDamageNumbers: Boolean,
 ) {
     val game = holder.game
     val cs = size.width / TowerDefenseGame.COLS
@@ -641,7 +773,8 @@ private fun DrawScope.drawBoard(
         }
     }
 
-    // Tracers from the most recent shots, with an impact dot on the target.
+    // Tracers from the most recent shots, with an impact dot on the target
+    // and a brief muzzle flash at the tower.
     game.shots.forEach { shot ->
         val tint = Color(palette.accent)
         val to = center(shot.toCell)
@@ -653,6 +786,54 @@ private fun DrawScope.drawBoard(
             cap = StrokeCap.Round,
         )
         drawCircle(tint.copy(alpha = shot.life / 2f), radius = cs * 0.09f, center = to)
+        if (shot.life == 2 && showEffects) {
+            drawCircle(Color.White.copy(alpha = 0.7f), radius = cs * 0.15f, center = center(shot.fromCell))
+        }
+    }
+
+    // Transient effects under the enemies: death poofs, heal pulses and
+    // floating damage numbers. One Paint per frame at most for text.
+    val numberPaint = if (showDamageNumbers) {
+        Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = cs * 0.34f
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = true
+            isFakeBoldText = true
+        }
+    } else {
+        null
+    }
+    game.effects.forEach { fx ->
+        val c = Offset((fx.x + 0.5f) * cs, (fx.y + 0.5f) * rs)
+        when (fx.kind) {
+            TowerDefenseGame.EFFECT_DEATH -> if (showEffects) {
+                val t = 1f - fx.life / 3f
+                drawCircle(
+                    Color.White.copy(alpha = fx.life / 3f * 0.6f),
+                    radius = cs * (0.28f + 0.4f * t),
+                    center = c,
+                    style = Stroke(width = 2f),
+                )
+            }
+            TowerDefenseGame.EFFECT_HEAL -> if (showEffects) {
+                drawCircle(
+                    HP_GOOD.copy(alpha = fx.life / 2f * 0.6f),
+                    radius = cs * (0.5f + 0.25f * (1f - fx.life / 2f)),
+                    center = c,
+                    style = Stroke(width = 2.5f),
+                )
+            }
+            else -> numberPaint?.let { paint ->
+                paint.alpha = (fx.life * 255 / 3).coerceIn(0, 255)
+                drawContext.canvas.nativeCanvas.drawText(
+                    fx.text,
+                    c.x,
+                    c.y - (3 - fx.life) * cs * 0.2f,
+                    paint,
+                )
+            }
+        }
     }
 
     // Enemies with an hp ring; bosses draw larger. Positions interpolate
@@ -664,6 +845,8 @@ private fun DrawScope.drawBoard(
             TowerDefenseGame.ENEMY_FAST -> ENEMY_FAST_COLOR
             TowerDefenseGame.ENEMY_TANK -> ENEMY_TANK_COLOR
             TowerDefenseGame.ENEMY_BOSS -> ENEMY_BOSS_COLOR
+            TowerDefenseGame.ENEMY_HEALER -> ENEMY_HEALER_COLOR
+            TowerDefenseGame.ENEMY_SHIELDER -> ENEMY_SHIELDER_COLOR
             else -> ENEMY_NORMAL_COLOR
         }
         val radius = cs * 0.26f * if (enemy.kind == TowerDefenseGame.ENEMY_BOSS) 1.35f else 1f
@@ -674,6 +857,23 @@ private fun DrawScope.drawBoard(
             center = c,
             style = Stroke(width = 1.5f),
         )
+        // Shielders show a pale ring while shield absorption remains.
+        if (enemy.shield > 0) {
+            drawCircle(
+                Color(0xFFBFD4E6).copy(alpha = 0.85f),
+                radius = radius + 3f,
+                center = c,
+                style = Stroke(width = 2f),
+            )
+        }
+        // White hit flash right after taking damage.
+        if (enemy.flash > 0 && showEffects) {
+            drawCircle(
+                Color.White.copy(alpha = enemy.flash / 3f * 0.5f),
+                radius = radius,
+                center = c,
+            )
+        }
         val fraction = (enemy.hp.toFloat() / enemy.maxHp).coerceIn(0f, 1f)
         if (fraction > 0f) {
             drawArc(
