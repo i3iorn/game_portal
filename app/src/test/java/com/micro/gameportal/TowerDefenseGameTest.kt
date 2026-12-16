@@ -173,6 +173,80 @@ class TowerDefenseGameTest {
     }
 
     @Test
+    fun `tesla arcs chain to up to three enemies in range`() {
+        // Five enemies march in range of a Tesla at (3,1); the arc hits only
+        // the leading three. Enemy save format: id,kind,maxHp,hp,progress*1000,
+        // speed*1000,slowTicks.
+        val g = TowerDefenseGame().apply {
+            restore(
+                "v1|1000|20|0|0|0|0|1|0||" +
+                    "1,0,50,50,7000,70,0;2,0,50,50,6000,70,0;3,0,50,50,5000,70,0;" +
+                    "4,0,50,50,4000,70,0;5,0,50,50,3000,70,0|",
+            )
+        }
+        assertTrue(g.build(TowerDefenseGame.TESLA, cell(3, 1)))
+        g.tick()
+        assertEquals(3, g.shots.size)
+        val damaged = g.enemies.count { it.hp == 47 }
+        val untouched = g.enemies.count { it.hp == 50 }
+        assertEquals(3, damaged)
+        assertEquals(2, untouched)
+    }
+
+    @Test
+    fun `upgrade raises stats costs money and stops at max level`() {
+        val g = gameWithMoney(1000)
+        assertTrue(g.build(TowerDefenseGame.GUN, cell(1, 1)))
+        assertEquals(1000 - 40, g.money)
+        // L2 costs 40*1/2 = 20; damage 2→3, range 1.7→1.95.
+        assertTrue(g.upgrade(cell(1, 1)))
+        assertEquals(1000 - 40 - 20, g.money)
+        assertEquals(3, TowerDefenseGame.damageOf(TowerDefenseGame.GUN, 2))
+        assertEquals(1.95f, TowerDefenseGame.rangeOf(TowerDefenseGame.GUN, 2), 1e-6f)
+        assertEquals(2, g.towers.first().level)
+        // L3 costs 40*2/2 = 40; damage 2→4.
+        assertTrue(g.upgrade(cell(1, 1)))
+        assertEquals(1000 - 40 - 20 - 40, g.money)
+        assertEquals(4, TowerDefenseGame.damageOf(TowerDefenseGame.GUN, 3))
+        assertEquals(3, g.towers.first().level)
+        // Maxed out: further upgrades change nothing.
+        assertFalse(g.upgrade(cell(1, 1)))
+        assertEquals(1000 - 100, g.money)
+        // Broke players cannot upgrade: 55 buys the tower but not the upgrade.
+        val broke = gameWithMoney(55)
+        assertTrue(broke.build(TowerDefenseGame.GUN, cell(1, 1)))
+        assertFalse(broke.upgrade(cell(1, 1)))
+        assertEquals(55 - 40, broke.money)
+        // No tower on the cell: no-op.
+        assertFalse(broke.upgrade(cell(2, 1)))
+    }
+
+    @Test
+    fun `sell refund reflects upgrade investment`() {
+        val g = gameWithMoney(300)
+        assertTrue(g.build(TowerDefenseGame.GUN, cell(1, 1)))
+        assertTrue(g.upgrade(cell(1, 1))) // +20
+        assertTrue(g.upgrade(cell(1, 1))) // +40
+        // Invested 40+20+40 = 100 → 70% refund.
+        assertEquals(70, g.sell(cell(1, 1)))
+        assertEquals(300 - 100 + 70, g.money)
+    }
+
+    @Test
+    fun `v2 saves keep tower levels and v1 saves still load`() {
+        val a = gameWithMoney(1000)
+        assertTrue(a.build(TowerDefenseGame.GUN, cell(1, 1)))
+        assertTrue(a.upgrade(cell(1, 1)))
+        assertTrue(a.upgrade(cell(1, 1)))
+        val b = TowerDefenseGame().apply { restore(a.save()) }
+        assertEquals(3, b.towers.first().level)
+        assertEquals(a.save(), b.save())
+        // Beta-era v1 autosaves restore with level 1.
+        val c = TowerDefenseGame().apply { restore("v1|100|20|0|0|0|0|1|0|0,9,5||") }
+        assertEquals(1, c.towers.first().level)
+    }
+
+    @Test
     fun `restore rejects malformed saves`() {
         val g = TowerDefenseGame()
         listOf(
@@ -180,6 +254,9 @@ class TowerDefenseGameTest {
             // Correct shape but a tower on an out-of-range cell, and a bad enemy kind.
             "v1|1|20|0|0|0|0|1|0|0,999,0||",
             "v1|1|20|0|0|0|0|1|0|||5,0,5,5,0,70,0|",
+            // v2 towers carry a level; anything outside 1..3 is rejected.
+            "v2|1|20|0|0|0|0|1|0|0,0,0,9||",
+            "v2|1|20|0|0|0|0|1|0|0,0,0,0||",
         )
             .forEach { bad ->
                 try {

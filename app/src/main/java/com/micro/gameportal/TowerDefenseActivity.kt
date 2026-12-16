@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,6 +63,7 @@ private val ENEMY_NORMAL_COLOR = Color(0xFFD0604C)
 private val ENEMY_FAST_COLOR = Color(0xFF58A05F)
 private val ENEMY_TANK_COLOR = Color(0xFF8A6BBE)
 private val ENEMY_BOSS_COLOR = Color(0xFF30303A)
+private val TOWER_TESLA_COLOR = Color(0xFFE0B34C)
 private val HP_GOOD = Color(0xFF7BC96F)
 private val HP_BAD = Color(0xFFD0604C)
 
@@ -92,6 +96,12 @@ class TowerDefenseHolder(initial: TowerDefenseGame) {
         val refund = game.sell(cell)
         if (refund >= 0) version++
         return refund
+    }
+
+    fun upgrade(cell: Int): Boolean {
+        val ok = game.upgrade(cell)
+        if (ok) version++
+        return ok
     }
 
     fun startWave(): Boolean {
@@ -207,6 +217,7 @@ class TowerDefenseActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TowerDefenseScreen(
     holder: TowerDefenseHolder,
@@ -311,7 +322,7 @@ private fun TowerDefenseScreen(
         StatusLine(status, palette, modifier = Modifier.align(Alignment.CenterHorizontally))
         if (hintVisible) {
             HintLine(
-                "Pick a tower below, then tap a grass tile to build. Tap a tower to sell it.",
+                "Pick a tower below, then tap a grass tile to build. Tap a tower to upgrade or sell it.",
                 palette,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
@@ -347,6 +358,10 @@ private fun TowerDefenseScreen(
                             }
                         },
                 ) {
+                    // Draw-phase state read: subscribes this Canvas directly to
+                    // game ticks. Without it the draw block runs only on
+                    // recomposition, so enemies and shots never appeared.
+                    @Suppress("UNUSED_EXPRESSION") holder.version
                     drawBoard(holder, palette, sellCell)
                 }
             }
@@ -388,9 +403,15 @@ private fun TowerDefenseScreen(
                 )
             }
             Spacer(modifier = Modifier.height(GameThemeSpec.spaceSm))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceSm),
-                verticalAlignment = Alignment.CenterVertically,
+            // FlowRow: four tower buttons stack on narrow screens instead of
+            // overflowing the row.
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(
+                    GameThemeSpec.spaceSm,
+                    Alignment.CenterHorizontally,
+                ),
+                verticalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceSm),
             ) {
                 TowerDefenseGame.TOWERS.forEach { spec ->
                     GameButton(
@@ -411,19 +432,81 @@ private fun TowerDefenseScreen(
             val tower = holder.game.towers.firstOrNull { it.cell == cellIndex }
             if (tower != null) {
                 val spec = TowerDefenseGame.towerType(tower.type)
-                ConfirmDialog(
-                    title = "Sell ${spec.label}?",
-                    detail = "Refunds ${spec.cost * 7 / 10} coins. The tile can be rebuilt on.",
-                    confirmLabel = "Sell",
-                    cancelLabel = "Cancel",
-                    onConfirm = {
-                        holder.sell(cellIndex)
-                        Feedback.play(context, Feedback.Sound.UNDO)
-                        sellCell = null
-                    },
-                    onCancel = { sellCell = null },
-                    palette = palette,
-                )
+                val maxed = tower.level >= TowerDefenseGame.MAX_TOWER_LEVEL
+                val upgradeCost = if (maxed) 0 else TowerDefenseGame.upgradeCost(tower.type, tower.level)
+                val refund = TowerDefenseGame.investedOf(tower.type, tower.level) * 7 / 10
+                val closeMenu = { sellCell = null }
+                BackHandler(onBack = closeMenu)
+                ModalScrim(visible = true, onDismiss = closeMenu) {
+                    ModalCard(palette) {
+                        Text(
+                            "${spec.label} · Level ${tower.level}",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color(palette.text),
+                        )
+                        Text(
+                            "Damage ${TowerDefenseGame.damageOf(tower.type, tower.level)} · " +
+                                "Range ${TowerDefenseGame.rangeOf(tower.type, tower.level)} · " +
+                                "Sell refunds $refund coins.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(palette.textDim),
+                            modifier = Modifier.padding(vertical = GameThemeSpec.spaceMd),
+                        )
+                        Text(
+                            if (maxed) "Fully upgraded."
+                            else "Upgrade for $upgradeCost coins → damage " +
+                                "${TowerDefenseGame.damageOf(tower.type, tower.level + 1)}, " +
+                                "range ${TowerDefenseGame.rangeOf(tower.type, tower.level + 1)}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(palette.textDim),
+                            modifier = Modifier.padding(bottom = GameThemeSpec.spaceMd),
+                        )
+                        // FlowRow: on narrow screens / 130% fonts the actions
+                        // stack vertically instead of overflowing the card.
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(
+                                GameThemeSpec.spaceMd,
+                                Alignment.CenterHorizontally,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(GameThemeSpec.spaceSm),
+                        ) {
+                            GameButton(
+                                "Sell +$refund",
+                                palette,
+                                {
+                                    holder.sell(cellIndex)
+                                    Feedback.play(context, Feedback.Sound.UNDO)
+                                    closeMenu()
+                                },
+                                size = GameButtonSize.COMPACT,
+                                colors = insetGameButtonColors(palette),
+                            )
+                            GameButton(
+                                if (maxed) "Max level" else "Upgrade $upgradeCost",
+                                palette,
+                                {
+                                    if (holder.upgrade(cellIndex)) {
+                                        Feedback.play(context, Feedback.Sound.PLACE)
+                                        (context as? Activity)?.window?.decorView
+                                            ?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                    }
+                                    closeMenu()
+                                },
+                                size = GameButtonSize.COMPACT,
+                                enabled = !maxed && game.money >= upgradeCost,
+                            )
+                            GameButton(
+                                "Close",
+                                palette,
+                                closeMenu,
+                                size = GameButtonSize.COMPACT,
+                                quiet = true,
+                                colors = insetGameButtonColors(palette),
+                            )
+                        }
+                    }
+                }
             }
         }
         if (showConfirmNewGame) {
@@ -510,18 +593,19 @@ private fun DrawScope.drawBoard(
     if (highlightedTower != null) {
         drawCircle(
             Color(palette.accent).copy(alpha = 0.4f),
-            radius = TowerDefenseGame.towerType(highlightedTower.type).range * cs,
+            radius = TowerDefenseGame.rangeOf(highlightedTower.type, highlightedTower.level) * cs,
             center = center(highlightedTower.cell),
             style = Stroke(width = 1.5f),
         )
     }
 
-    // Towers with a contrasting core dot.
+    // Towers with a contrasting core dot; upgrade levels draw as extra rings.
     game.towers.forEach { tower ->
         val c = center(tower.cell)
         val color = when (tower.type) {
             TowerDefenseGame.GUN -> Color(palette.primary)
             TowerDefenseGame.FROST -> Color(palette.accent)
+            TowerDefenseGame.TESLA -> TOWER_TESLA_COLOR
             else -> Color(palette.textDim)
         }
         drawCircle(color, radius = cs * 0.3f, center = c)
@@ -534,19 +618,32 @@ private fun DrawScope.drawBoard(
                 style = Stroke(width = 1.5f),
             )
         }
+        repeat(tower.level - 1) { ring ->
+            drawCircle(
+                Color(palette.text).copy(alpha = 0.85f),
+                radius = cs * (0.38f + 0.05f * ring),
+                center = c,
+                style = Stroke(width = 1.5f),
+            )
+        }
     }
 
-    // Tracers from the most recent shots.
+    // Tracers from the most recent shots, with an impact dot on the target.
     game.shots.forEach { shot ->
+        val tint = Color(palette.accent)
+        val to = center(shot.toCell)
         drawLine(
-            Color(palette.accent).copy(alpha = shot.life / 2f * 0.8f),
+            tint.copy(alpha = shot.life / 2f * 0.9f),
             center(shot.fromCell),
-            center(shot.toCell),
-            strokeWidth = 2f,
+            to,
+            strokeWidth = 3f,
+            cap = StrokeCap.Round,
         )
+        drawCircle(tint.copy(alpha = shot.life / 2f), radius = cs * 0.09f, center = to)
     }
 
-    // Enemies with an hp ring; bosses draw larger.
+    // Enemies with an hp ring; bosses draw larger. A dark outline keeps them
+    // readable on both the road and the grass.
     game.enemies.forEach { enemy ->
         val (col, row) = game.enemyPosition(enemy)
         val c = Offset((col + 0.5f) * cs, (row + 0.5f) * rs)
@@ -558,6 +655,12 @@ private fun DrawScope.drawBoard(
         }
         val radius = cs * 0.26f * if (enemy.kind == TowerDefenseGame.ENEMY_BOSS) 1.35f else 1f
         drawCircle(color, radius = radius, center = c)
+        drawCircle(
+            Color.Black.copy(alpha = 0.55f),
+            radius = radius,
+            center = c,
+            style = Stroke(width = 1.5f),
+        )
         val fraction = (enemy.hp.toFloat() / enemy.maxHp).coerceIn(0f, 1f)
         if (fraction > 0f) {
             drawArc(

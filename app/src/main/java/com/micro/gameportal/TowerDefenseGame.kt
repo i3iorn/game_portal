@@ -9,8 +9,8 @@ import kotlin.math.sqrt
  * time, scaled by the speed toggle). There is no randomness — saves replay
  * exactly and the whole class is unit-testable on the JVM. No Android imports.
  *
- * Beta scope: build and sell three tower types, four enemy kinds across 20
- * waves, first-targeting (leading enemy in range), no tower upgrades.
+ * Beta scope: build, upgrade and sell four tower types, four enemy kinds
+ * across 20 waves, first-targeting (leading enemy in range).
  */
 class TowerDefenseGame {
 
@@ -27,7 +27,7 @@ class TowerDefenseGame {
     )
 
     /** A placed tower. [cell] is a grid index, never a path cell. */
-    class Tower(val type: Int, val cell: Int) {
+    class Tower(val type: Int, val cell: Int, var level: Int = 1) {
         var cooldown = 0
             internal set
     }
@@ -74,6 +74,13 @@ class TowerDefenseGame {
         const val GUN = 0
         const val FROST = 1
         const val CANNON = 2
+        const val TESLA = 3
+
+        /** Levels 1..[MAX_TOWER_LEVEL]; upgrades raise damage and range. */
+        const val MAX_TOWER_LEVEL = 3
+
+        /** How many enemies a Tesla arc can hit per shot. */
+        const val TESLA_CHAIN = 3
 
         const val ENEMY_NORMAL = 0
         const val ENEMY_FAST = 1
@@ -84,9 +91,35 @@ class TowerDefenseGame {
             TowerType(GUN, "Gun", 40, 2, 8, 1.7f),
             TowerType(FROST, "Frost", 65, 1, 12, 2.0f, slowFactor = 0.45f, slowTicks = 30),
             TowerType(CANNON, "Cannon", 90, 7, 22, 2.4f),
+            TowerType(TESLA, "Tesla", 130, 3, 14, 1.8f),
         )
 
         fun towerType(id: Int): TowerType = TOWERS[id]
+
+        /** Damage of a [level]-tower of [type]. L2 +50%, L3 doubled. */
+        fun damageOf(type: Int, level: Int): Int = when (level) {
+            2 -> (TOWERS[type].damage * 3 + 1) / 2
+            3 -> TOWERS[type].damage * 2
+            else -> TOWERS[type].damage
+        }
+
+        /** Range of a [level]-tower of [type]; +0.25 cells per level above 1. */
+        fun rangeOf(type: Int, level: Int): Float =
+            TOWERS[type].range + 0.25f * (level - 1)
+
+        /** Slow ticks a [level]-frost tower applies (other types: 0). */
+        fun slowTicksOf(type: Int, level: Int): Int =
+            if (type == FROST) TOWERS[FROST].slowTicks + 10 * (level - 1) else 0
+
+        /** Cost to take a level-[fromLevel] tower of [type] to the next level. */
+        fun upgradeCost(type: Int, fromLevel: Int): Int = TOWERS[type].cost * fromLevel / 2
+
+        /** Total coins sunk into a [level]-tower of [type]; basis for the refund. */
+        fun investedOf(type: Int, level: Int): Int {
+            var total = TOWERS[type].cost
+            for (l in 1 until level) total += upgradeCost(type, l)
+            return total
+        }
 
         /**
          * The snake path: cell indices in walking order, entry first, exit
@@ -227,10 +260,22 @@ class TowerDefenseGame {
     /** Sells the tower on [cell]; returns the refund, or -1 when there is none. */
     fun sell(cell: Int): Int {
         val tower = towerList.firstOrNull { it.cell == cell } ?: return -1
-        val refund = TOWERS[tower.type].cost * 7 / 10
+        val refund = investedOf(tower.type, tower.level) * 7 / 10
         towerList.remove(tower)
         money += refund
         return refund
+    }
+
+    /** Upgrades the tower on [cell] one level; false when maxed or unaffordable. */
+    fun upgrade(cell: Int): Boolean {
+        if (isOver) return false
+        val tower = towerList.firstOrNull { it.cell == cell } ?: return false
+        if (tower.level >= MAX_TOWER_LEVEL) return false
+        val cost = upgradeCost(tower.type, tower.level)
+        if (money < cost) return false
+        money -= cost
+        tower.level++
+        return true
     }
 
     /** Advances the simulation one fixed step. No-op once the game is over. */
@@ -257,23 +302,30 @@ class TowerDefenseGame {
         }
         enemyList.removeAll(escaped)
 
-        // Towers fire at the leading enemy in range.
+        // Towers fire at the leading enemy in range; Tesla arcs chain to the
+        // leading [TESLA_CHAIN] enemies in range at once.
         for (tower in towerList) {
             if (tower.cooldown > 0) {
                 tower.cooldown--
                 continue
             }
-            val spec = TOWERS[tower.type]
-            val target = enemyList.filter { distance(tower.cell, it) <= spec.range }
-                .maxByOrNull { it.progress } ?: continue
-            tower.cooldown = spec.cooldownTicks
-            shotList.add(Shot(tower.cell, cellAtProgress(target.progress)))
-            target.hp -= spec.damage
-            if (spec.slowTicks > 0) target.slowTicks = maxOf(target.slowTicks, spec.slowTicks)
-            if (target.hp <= 0) {
-                enemyList.remove(target)
-                money += target.bounty
-                score += target.bounty
+            val targets = enemyList
+                .filter { distance(tower.cell, it) <= rangeOf(tower.type, tower.level) }
+                .sortedByDescending { it.progress }
+                .take(if (tower.type == TESLA) TESLA_CHAIN else 1)
+            if (targets.isEmpty()) continue
+            val damage = damageOf(tower.type, tower.level)
+            val slowTicks = slowTicksOf(tower.type, tower.level)
+            tower.cooldown = TOWERS[tower.type].cooldownTicks
+            for (target in targets) {
+                shotList.add(Shot(tower.cell, cellAtProgress(target.progress)))
+                target.hp -= damage
+                if (slowTicks > 0) target.slowTicks = maxOf(target.slowTicks, slowTicks)
+                if (target.hp <= 0) {
+                    enemyList.remove(target)
+                    money += target.bounty
+                    score += target.bounty
+                }
             }
         }
 
@@ -344,21 +396,30 @@ class TowerDefenseGame {
 
     /** Full-state snapshot for autosave; [restore] accepts exactly this format. */
     fun save(): String {
-        val towers = towerList.joinToString(";") { "${it.type},${it.cell},${it.cooldown}" }
+        val towers = towerList.joinToString(";") {
+            "${it.type},${it.cell},${it.cooldown},${it.level}"
+        }
         val enemies = enemyList.joinToString(";") {
             "${it.id},${it.kind},${it.maxHp},${it.hp},${(it.progress * 1000).toInt()},${(it.speed * 1000).toInt()},${it.slowTicks}"
         }
         val pending = pendingSpawns.joinToString(";")
         return listOf(
-            "v1", money, lives, score, wave, status, bonusPaidFor, nextId, tickCount,
+            "v2", money, lives, score, wave, status, bonusPaidFor, nextId, tickCount,
             towers, enemies, pending,
         ).joinToString("|")
     }
 
-    /** Restores a snapshot produced by [save]; throws on malformed input. */
+    /**
+     * Restores a snapshot produced by [save]; throws on malformed input.
+     * Accepts both the current v2 format (towers carry a level) and the older
+     * v1 beta format (levels default to 1).
+     */
     fun restore(state: String) {
         val parts = state.split("|")
-        require(parts.size == 12 && parts[0] == "v1") { "Malformed tower defence save" }
+        require(parts.size == 12 && (parts[0] == "v1" || parts[0] == "v2")) {
+            "Malformed tower defence save"
+        }
+        val v2 = parts[0] == "v2"
         val restoredMoney = parts[1].toInt()
         val restoredLives = parts[2].toInt()
         val restoredWave = parts[4].toInt()
@@ -381,7 +442,9 @@ class TowerDefenseGame {
             require(type in TOWERS.indices && cell in 0 until CELL_COUNT && !isPath(cell)) {
                 "Malformed tower defence save"
             }
-            towerList.add(Tower(type, cell).also { it.cooldown = f[2].toInt() })
+            val level = if (v2 && f.size > 3) f[3].toInt() else 1
+            require(level in 1..MAX_TOWER_LEVEL) { "Malformed tower defence save" }
+            towerList.add(Tower(type, cell, level).also { it.cooldown = f[2].toInt() })
         }
         enemyList.clear()
         parts[10].split(";").filter { it.isNotEmpty() }.forEach { seg ->
